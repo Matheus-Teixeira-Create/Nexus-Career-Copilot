@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import logging
 import secrets
-from typing import AsyncIterator
+from typing import AsyncIterator, Sequence
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +14,8 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.personal_data import router as personal_data_router
+from app.api.routes.saved_jobs import router as saved_jobs_router
+from app.api.routes.job_search import router as job_search_router
 from app.db.session import create_database_engine, create_session_factory
 from app.security.rate_limiting import (
     AuthRateLimitPolicy,
@@ -21,6 +23,8 @@ from app.security.rate_limiting import (
     InMemoryRateLimitStore,
     RateLimitStore,
 )
+from app.providers.job_search import JobSearchProvider
+from app.services.job_search_service import JobSearchService
 from config.settings import Settings, SettingsError
 
 
@@ -84,6 +88,7 @@ def create_app(
     *,
     rate_limit_store: RateLimitStore | None = None,
     rate_limit_policy: AuthRateLimitPolicy | None = None,
+    job_search_providers: Sequence[JobSearchProvider] = (),
 ) -> FastAPI:
     """Cria a aplicação; banco e segredos são configurados pelo ambiente."""
     app_settings = settings or Settings.from_env()
@@ -109,6 +114,9 @@ def create_app(
         policy=rate_limit_policy,
         fingerprint_key=fingerprint_key,
     )
+    configured_job_providers = tuple(job_search_providers)
+    # Validar a configuração no startup, sem registrar nenhum provedor implícito.
+    JobSearchService(configured_job_providers)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -131,8 +139,11 @@ def create_app(
     application.state.settings = app_settings
     application.state.auth_rate_limiter = auth_rate_limiter
     application.state.rate_limit_store = auth_rate_limiter.store
+    application.state.job_search_providers = configured_job_providers
     application.include_router(auth_router)
     application.include_router(personal_data_router)
+    application.include_router(saved_jobs_router)
+    application.include_router(job_search_router)
 
     @application.exception_handler(RequestValidationError)
     async def sanitized_validation_error(

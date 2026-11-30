@@ -47,6 +47,9 @@ class UserORM(Base):
     auth_sessions: Mapped[list["AuthSessionORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    saved_vacancies: Mapped[list["SavedJobORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 Index("uq_users_email_normalized", UserORM.email_normalized, unique=True)
@@ -312,13 +315,51 @@ class JobVacancyORM(Base):
     """Catálogo compartilhado de vagas, sem owner user_id."""
 
     __tablename__ = "job_vacancies"
+    __table_args__ = (
+        Index("uq_job_vacancy_provider_external_id", "provider_id", "external_id", unique=True),
+        Index("ix_job_vacancies_company", "company"),
+        Index(
+            "uq_job_vacancy_provider_canonical_without_external_id",
+            "provider_id",
+            "canonical_url",
+            unique=True,
+            postgresql_where=text("provider_id IS NOT NULL AND external_id IS NULL"),
+            sqlite_where=text("provider_id IS NOT NULL AND external_id IS NULL"),
+        ),
+        Index(
+            "uq_job_vacancy_canonical_url_without_provider",
+            "canonical_url",
+            unique=True,
+            postgresql_where=text("provider_id IS NULL"),
+            sqlite_where=text("provider_id IS NULL"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     professional_area: Mapped[str | None] = mapped_column(String(200))
+    provider_id: Mapped[str | None] = mapped_column(String(80))
+    external_id: Mapped[str | None] = mapped_column(String(300))
+    company: Mapped[str | None] = mapped_column(String(200))
+    original_url: Mapped[str | None] = mapped_column(String(2048))
+    canonical_url: Mapped[str | None] = mapped_column(String(2048))
+    description: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(300))
+    work_mode: Mapped[str | None] = mapped_column(String(30))
+    seniority: Mapped[str | None] = mapped_column(String(100))
+    salary_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    salary_max: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    salary_currency: Mapped[str | None] = mapped_column(String(3))
+    published_at: Mapped[date | None] = mapped_column(Date)
+    expires_at: Mapped[date | None] = mapped_column(Date)
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     requirements: Mapped[list["JobRequirementORM"]] = relationship(
         back_populates="vacancy", cascade="all, delete-orphan", passive_deletes=True,
         order_by="JobRequirementORM.position",
+    )
+    saved_by_users: Mapped[list["SavedJobORM"]] = relationship(
+        back_populates="vacancy", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -337,3 +378,26 @@ class JobRequirementORM(Base):
     position: Mapped[int] = mapped_column(nullable=False, default=0)
 
     vacancy: Mapped[JobVacancyORM] = relationship(back_populates="requirements")
+
+
+class SavedJobORM(Base):
+    """Associação pessoal entre um usuário e uma vaga do catálogo compartilhado."""
+
+    __tablename__ = "saved_job_vacancies"
+    __table_args__ = (
+        UniqueConstraint("user_id", "vacancy_id", name="uq_saved_job_user_vacancy"),
+        Index("ix_saved_job_user_saved_at", "user_id", "saved_at"),
+        Index("ix_saved_job_vacancy_id", "vacancy_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    vacancy_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="CASCADE"), nullable=False
+    )
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    user: Mapped[UserORM] = relationship(back_populates="saved_vacancies")
+    vacancy: Mapped[JobVacancyORM] = relationship(back_populates="saved_by_users")

@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -91,3 +92,9 @@ class ProfessionalProfilePayload(_StrictPayload):
     def validate_domain_rules(self) -> "ProfessionalProfilePayload":
         ProfessionalProfile.from_dict(self.model_dump(mode="python"))
         return self
+
+
+class SavedVacancyRequest(_StrictPayload):
+    """Identificador da vaga compartilhada a incluir na lista pessoal."""
+
+    vacancy_id: UUID

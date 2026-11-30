@@ -1,21 +1,20 @@
 # Agente de IA para LinkedIn
 
-Assistente de inteligência artificial para planejar e aprimorar uma presença profissional no LinkedIn. O projeto está sendo desenvolvido de forma incremental, com revisão humana para ações externas e uso exclusivo de integrações oficiais e autorizadas.
+Plataforma multiusuário de apoio à busca de vagas e preparação de candidaturas, planejada para operar na nuvem e integrar diferentes provedores somente quando houver autorização. O LinkedIn é uma das plataformas de interesse, sem presumir acesso a APIs privadas ou permissões especiais.
 
 ## Estado do projeto
 
-Este repositório contém modelos e serviços de domínio para critérios de busca, perfil profissional e vagas, além de uma camada de persistência SQLAlchemy com migrations Alembic. A aplicação ainda não implementa FastAPI, autenticação, provedor de IA, API do LinkedIn, fluxo na nuvem ou recurso de publicação. O projeto não coleta dados do LinkedIn por scraping nem automatiza curtidas, comentários, conexões ou mensagens.
+Este repositório contém uma API FastAPI com autenticação, isolamento multiusuário, persistência SQLAlchemy/Alembic, critérios de busca, perfil profissional, avaliação de compatibilidade, contratos e orquestração para busca de vagas e lista pessoal. Nenhum provedor externo está habilitado; portanto, ainda não há busca real em plataformas. Também não há preparação ou envio de candidaturas, provedor de IA ou implantação em nuvem. O projeto não usa scraping, robôs de navegador ou automações que contornem proteções ou termos de plataformas.
 
-O acesso à API do LinkedIn depende das permissões e da aprovação concedidas ao aplicativo. Qualquer publicação futura exigirá aprovação humana explícita, salvo se houver um fluxo autorizado definido.
+Qualquer integração depende das permissões e dos termos aplicáveis a cada provedor e organização. Envio automático de candidaturas não está disponível; exigirá integração oficialmente autorizada e habilitação prévia pelo usuário.
 
 ## Objetivos
 
-- Analisar informações profissionais do perfil e sugerir melhorias.
-- Gerar ideias e rascunhos de publicações para revisão humana.
-- Ajudar a planejar um calendário de publicações e resumir métricas disponíveis.
-- Identificar assuntos e tendências profissionais relevantes usando fontes permitidas.
-- Executar tarefas agendadas ou iniciadas manualmente na nuvem quando o projeto estiver pronto.
-- Manter credenciais fora do controle de versão e usar GitHub Secrets nos fluxos na nuvem.
+- Encontrar vagas em diferentes fontes autorizadas e compará-las aos critérios e ao perfil de cada usuário.
+- Preparar currículos, cartas e respostas sem inventar qualificações, com revisão no modo semiautomático.
+- Permitir candidaturas automáticas apenas por integrações oficialmente autorizadas, com consentimento, limites e histórico.
+- Manter isolamento entre usuários, proteção de dados e credenciais fora do controle de versão.
+- Executar buscas e tarefas agendadas na nuvem quando a infraestrutura estiver configurada.
 
 Esses itens são objetivos do projeto, não funcionalidades já disponíveis.
 
@@ -36,8 +35,13 @@ A primeira versão manterá um núcleo Python pequeno e adicionará módulos ape
 | `app/models/professional_profile.py` | Modelos de domínio independentes para dados do perfil profissional. |
 | `app/services/professional_profile_service.py` | Gerenciamento em memória do perfil profissional. |
 | `app/models/job_vacancy.py` e `app/services/compatibility_service.py` | Modelo de vaga e avaliação de compatibilidade com o perfil. |
+| `app/providers/job_search.py` | Contrato independente de plataforma para provedores de busca, capacidades, limites e falhas. Nenhum conector externo está ativo. |
+| `app/providers/application_submission.py` | Contrato separado e genérico para envio futuro de candidaturas; não é implementado nem usado nesta etapa. |
+| `app/services/job_search_service.py` | Orquestra provedores explicitamente injetados, atualiza o catálogo e calcula compatibilidade local. |
 | `app/db/` | Base declarativa, engine, sessões e modelos ORM separados do domínio. |
-| `app/repositories/` | Persistência e conversão dos critérios, perfil e vagas. |
+| `app/repositories/` | Persistência e conversão dos critérios, perfil, catálogo compartilhado e associações pessoais de vagas salvas. |
+| `app/api/routes/saved_jobs.py` | Rotas autenticadas para salvar, listar e remover vagas da lista pessoal. |
+| `app/api/routes/job_search.py` | Rotas autenticadas para solicitar busca e consultar o catálogo filtrado. |
 | `migrations/` e `alembic.ini` | Revisões versionadas do esquema com Alembic. |
 | `tests/test_database_persistence.py` | Testes dos repositórios com SQLite em memória. |
 | `tests/test_database_migrations.py` | Verificação de upgrade e downgrade da migration inicial. |
@@ -46,7 +50,7 @@ A primeira versão manterá um núcleo Python pequeno e adicionará módulos ape
 | `migrations/versions/` | Evolução aditiva de usuários e criação de sessões/tokens. |
 | `.env.example` | Nomes das configurações locais previstas, sem credenciais. |
 
-Os modelos ORM ficam separados das dataclasses de domínio. Critérios e perfil são associados a um `user_id`; as vagas formam um catálogo compartilhado. A tabela `users` contém e-mail normalizado, hash de senha Argon2id e estado da conta; usuários legados podem manter esses campos nulos até uma vinculação explícita.
+Os modelos ORM ficam separados das dataclasses de domínio. Critérios, perfil e associações de vagas salvas pertencem a um `user_id`; o catálogo de vagas é compartilhado. Os metadados de origem, empresa, URL, modalidade, remuneração e datas são opcionais para preservar registros antigos e fontes incompletas. A tabela `users` contém e-mail normalizado, hash de senha Argon2id e estado da conta; usuários legados podem manter esses campos nulos até uma vinculação explícita.
 
 ## Configuração local
 
@@ -95,17 +99,30 @@ Linhas de usuário legadas sem e-mail e senha permanecem preservadas pela migrat
 
 ## Dados pessoais por usuário
 
-Os endpoints `/me/search-criteria` e `/me/professional-profile` consultam e alteram somente os dados associados ao usuário autenticado. Ambos aceitam `GET`, `PUT`, `PATCH` e `DELETE`; operações de alteração exigem o cabeçalho CSRF. `PUT` substitui o recurso e cria quando ainda não existe; `PATCH` altera somente os campos enviados. Corpos de entrada não aceitam `user_id` nem IDs de proprietário, e as rotas não recebem IDs de outros usuários. O identificador usado pelos repositórios vem exclusivamente do principal extraído do token.
+Os endpoints `/me/search-criteria` e `/me/professional-profile` consultam e alteram somente os dados associados ao usuário autenticado. Ambos aceitam `GET`, `PUT`, `PATCH` e `DELETE`; operações de alteração exigem o cabeçalho CSRF. `PUT` substitui o recurso e cria quando ainda não existe; `PATCH` altera somente os campos enviados. O identificador usado pelos repositórios vem exclusivamente do principal extraído do token.
 
-Os critérios e perfis continuam associados por `user_id`, com as chaves estrangeiras e restrições de unicidade existentes. A API não altera o catálogo compartilhado de vagas. Novos dados pessoais devem seguir o mesmo padrão: obter o proprietário da identidade autenticada e delimitar toda operação ao seu identificador.
+Os critérios, perfis e vagas salvas são sempre delimitados ao `user_id` extraído da identidade autenticada. A API pessoal oferece `GET /me/saved-jobs`, `PUT /me/saved-jobs` com `vacancy_id` e `DELETE /me/saved-jobs/{vacancy_id}`; alterações exigem CSRF. O corpo rejeita `user_id` e campos desconhecidos. Salvar uma vaga já salva é idempotente. A tabela associativa impede duplicatas e liga a conta à vaga compartilhada por chaves estrangeiras.
+
+`POST /me/job-search` consulta as fontes configuradas e devolve vagas normalizadas com pontuação, cobertura e explicações de compatibilidade. A operação exige autenticação e CSRF porque atualiza o catálogo compartilhado. `GET /me/job-search/results` consulta o catálogo usando os critérios do usuário autenticado; a compatibilidade é recalculada localmente com o perfil desse usuário. O perfil, nome, e-mail e identificador do usuário não são enviados ao provedor; a porta de busca recebe somente os critérios.
+
+Provedores são passados explicitamente a `create_app(job_search_providers=(...))`. O padrão é uma lista vazia. Cada adaptador declara `provider_id`, capacidades, restrições, métodos de busca e detalhes, e normaliza respostas para `JobVacancy`. A deduplicação usa provedor + identificador externo; URL canônica é fallback para registros sem identidade externa completa. Duas identidades fortes diferentes não são fundidas apenas por compartilharem URL. Quando nenhum provedor está configurado, a busca retorna o estado `nenhum_provedor_configurado`, sem criar vagas fictícias. O endpoint de resultados ainda pode mostrar vagas reais já existentes no catálogo local.
+
+O contrato futuro `ApplicationSubmissionProvider` é separado: encontrar uma vaga não concede capacidade de candidatura. Não há conector de busca ou candidatura habilitado. Antes de ativar uma fonte, valide permissão, termos, limites, retenção e custos; nenhum acesso privado ou autorização especial é presumido.
+
+### Responsabilidades e limites dos provedores
+
+O orquestrador aplica `max_results_per_search` como limite dos resultados que processa e persiste; o adaptador também deve evitar buscar mais dados do que os termos da fonte permitem. `requests_per_minute`, `retention_hours` e `attribution_required` são atualmente declarações informativas: não existe rate limiter por provedor, expurgo automático por retenção nem exibição de atribuição na API. O adaptador e a configuração operacional devem cumprir essas condições; não habilite uma fonte que dependa de controles ainda ausentes.
+
+`supported_filters` descreve o que o adaptador afirma suportar, mas o orquestrador não traduz filtros nem rejeita critérios não suportados. O adaptador é responsável por aplicar corretamente os filtros e documentar qualquer limitação. O contrato não oferece cursor de paginação; um adaptador só deve declarar `supports_pagination` se consumir as páginas internamente e retornar resultados dentro dos limites declarados. Antes de habilitar qualquer fonte, confirme autorização, semântica dos filtros, paginação, limite de requisições, retenção, atribuição e custos. Nenhuma dessas declarações, por si só, comprova conformidade ou aplicação efetiva.
 
 ## Configuração e segurança
 
 - Nunca versione `.env`, tokens de acesso, segredos de cliente ou chaves de API.
 - `.gitignore` exclui `.env` e ambientes virtuais, permitindo que `.env.example` seja versionado.
 - Use GitHub Secrets para credenciais em futuros fluxos do GitHub Actions; nunca coloque valores secretos nos arquivos de fluxo.
-- Solicite somente as permissões necessárias da API oficial do LinkedIn. O acesso à API e a publicação podem exigir aprovação do LinkedIn.
-- Mantenha uma etapa de aprovação humana antes de publicar ou executar outras ações externas.
+- Integre somente fontes e fluxos de candidatura expressamente autorizados para o uso pretendido; não presuma acesso a APIs privadas ou programas de parceiros.
+- Nunca use scraping, robôs de navegador ou mecanismos para contornar limites e proteções das plataformas.
+- Envio automático futuro exigirá autorização da integração, opção explícita do usuário, limites configurados e histórico auditável.
 
 ## Desenvolvimento
 
@@ -138,12 +155,11 @@ GitHub Actions é a primeira opção a avaliar para verificações leves e taref
 
 ## Próximas etapas
 
-1. Confirmar a estrutura inicial do projeto e aprovar a primeira funcionalidade.
-2. Implementar uma base pequena e testável, com configurações e tratamento de erros.
-3. Adicionar um fluxo de criação de rascunhos com revisão humana e provedor documentado com clareza.
-4. Avaliar o acesso à API oficial do LinkedIn e implementar somente escopos aprovados.
-5. Adicionar relatórios e agendamentos com base nos dados e recursos realmente disponíveis.
-6. Adicionar GitHub Actions depois de definir os segredos, as permissões e o comportamento dos processos necessários.
+1. Validar fontes autorizadas de vagas e implementar adaptadores específicos somente após revisão de permissão e custo.
+2. Preparar candidaturas com informações comprovadas pelo perfil e revisão do usuário.
+3. Registrar candidaturas e seus estados sem afirmar submissão sem confirmação do provedor.
+4. Desenvolver integrações de candidatura apenas para plataformas e organizações que autorizem esse uso.
+5. Habilitar automação e implantação em nuvem após controles de consentimento, rate limiting compartilhado, privacidade e observabilidade.
 
 ## Licença
 
