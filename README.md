@@ -143,6 +143,10 @@ Execute os testes unitários com `python -m pytest`. Pytest é uma dependência 
 
 Use Conventional Commits nas próximas alterações, por exemplo, `feat: adicionar gerador de rascunhos` ou `docs: documentar configuração local`. Não faça commit ou push sem autorização explícita.
 
+## Painel web
+
+O frontend em `frontend/` oferece um painel para perfil, critérios de busca, vagas, rascunhos, candidaturas e atividades. Ele usa a API existente e autenticação por cookies HttpOnly. Esta versão não oferece configurações do agente, atualizações em tempo real por WebSocket/SSE nem notificações. Consulte `frontend/README.md` para instalação, execução e limites do painel.
+
 Em produção, configure explicitamente `APP_ENV=production`, `AUTH_COOKIE_SECURE=true`, `JWT_SECRET_KEY` como Base64 URL-safe canônica de ao menos 32 bytes aleatórios e `DATABASE_URL` com PostgreSQL (`postgresql+psycopg://...`). Gere o segredo com CSPRNG (por exemplo, `secrets.token_urlsafe(48)`) e armazene-o em variável de ambiente ou gerenciador de segredos. A validação recusa formatos inválidos e padrões previsíveis conhecidos, mas não consegue provar a aleatoriedade ou entropia de um valor arbitrário. Não use credenciais no código nem em arquivos versionados.
 
 Cadastro e login têm limites independentes por endereço IP e por conta: login permite até 30 tentativas por IP e 10 por e-mail a cada 15 minutos; cadastro permite até 20 por IP e 5 por e-mail a cada hora. A resposta `429` é genérica e inclui `Retry-After`. O IP vem do peer da conexão ASGI; cabeçalhos encaminhados fornecidos pelo cliente não são usados diretamente. Se houver proxy reverso, configure no servidor ASGI somente os endereços de proxy confiáveis.
