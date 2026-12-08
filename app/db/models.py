@@ -58,6 +58,9 @@ class UserORM(Base):
     applications: Mapped[list["ApplicationORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    agent_activities: Mapped[list["AgentActivityORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 Index("uq_users_email_normalized", UserORM.email_normalized, unique=True)
@@ -585,3 +588,42 @@ class ApplicationHistoryORM(Base):
     changed_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     origin: Mapped[str] = mapped_column(String(20), nullable=False, default="user", server_default="user")
     application: Mapped[ApplicationORM] = relationship(back_populates="history")
+
+
+class AgentActivityORM(Base):
+    """Auditoria sem texto livre nem conteúdo pessoal do usuário."""
+
+    __tablename__ = "agent_activities"
+    __table_args__ = (
+        Index("ix_agent_activities_user_occurred", "user_id", "occurred_at"),
+        CheckConstraint("items_count IS NULL OR items_count >= 0", name="ck_agent_activity_items_count_nonnegative"),
+        CheckConstraint(
+            "activity_type IN ('job_search', 'compatibility_analysis', 'draft_prepared')",
+            name="ck_agent_activity_type",
+        ),
+        CheckConstraint("result IN ('success', 'failed', 'blocked')", name="ck_agent_activity_result"),
+        CheckConstraint(
+            "reason_code IS NULL OR reason_code IN "
+            "('no_providers_configured', 'profile_missing', 'criteria_missing', 'vacancy_not_found', "
+            "'providers_unavailable', 'partial_provider_failure', 'draft_preparation_failed', 'draft_conflict')",
+            name="ck_agent_activity_reason_code",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    activity_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    result: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason_code: Mapped[str | None] = mapped_column(String(50))
+    vacancy_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="SET NULL")
+    )
+    draft_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("application_drafts.id", ondelete="SET NULL")
+    )
+    items_count: Mapped[int | None] = mapped_column()
+
+    user: Mapped[UserORM] = relationship(back_populates="agent_activities")
