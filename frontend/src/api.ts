@@ -1,0 +1,111 @@
+import type { AgentActivity, AgentStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User } from './domain';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal };
+let onUnauthorized: (() => void) | undefined;
+let refreshInFlight: Promise<{ ok: boolean; status: number }> | undefined;
+
+export function setUnauthorizedHandler(handler: (() => void) | undefined): void {
+  onUnauthorized = handler;
+}
+
+function csrfCookie(): string | undefined {
+  const cookie = document.cookie.split('; ').find((part) => part.startsWith('csrf_token='));
+  if (!cookie) return undefined;
+  try { return decodeURIComponent(cookie.slice('csrf_token='.length)); } catch { return undefined; }
+}
+
+function headersFor(method: string, body: unknown): Headers {
+  const headers = new Headers({ Accept: 'application/json' });
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-CSRF-Token', csrfCookie() ?? '');
+  return headers;
+}
+
+function messageFor(status: number, path?: string): string {
+  if (status === 401) return path === '/auth/login' ? 'E-mail ou senha inválidos.' : 'Sua sessão expirou. Entre novamente.';
+  if (status === 403) return 'A validação de segurança falhou. Atualize a página e tente novamente.';
+  if (status === 404) return 'Este registro não foi encontrado.';
+  if (status === 409 && path === '/me/applications') return 'Já existe uma candidatura ativa para esta vaga ou ela foi alterada. Atualize a lista e tente novamente.';
+  if (status === 409 && path?.startsWith('/me/application-drafts')) return 'O rascunho mudou durante a atualização. Recarregue antes de tentar novamente.';
+  if (status === 409) return 'Este registro mudou em outra sessão. Recarregue os dados antes de tentar novamente.';
+  if (status === 422) return 'Confira os campos informados e tente novamente.';
+  if (status === 429) return 'Muitas tentativas. Aguarde um pouco e tente novamente.';
+  if (status >= 500) return 'A API está temporariamente indisponível. Tente novamente mais tarde.';
+  return 'Não foi possível concluir a solicitação.';
+}
+
+async function raw(path: string, method: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  try {
+    return await fetch(path, {
+      method,
+      credentials: 'include',
+      headers: headersFor(method, body),
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  } catch {
+    throw new ApiError(0, 'Não foi possível conectar à API. Confira se o servidor está ativo.');
+  }
+}
+
+async function refreshSession(): Promise<{ ok: boolean; status: number }> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const response = await raw('/auth/refresh', 'POST', undefined);
+      return { ok: response.ok, status: response.status };
+    })().finally(() => { refreshInFlight = undefined; });
+  }
+  return refreshInFlight;
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  let response = await raw(path, method, options.body, options.signal);
+  const canRefresh = response.status === 401 && !['/auth/login', '/auth/register', '/auth/refresh'].includes(path);
+  if (canRefresh) {
+    const refresh = await refreshSession();
+    if (refresh.ok) response = await raw(path, method, options.body, options.signal);
+    else if (refresh.status === 401) { onUnauthorized?.(); throw new ApiError(401, messageFor(401, path)); }
+    else throw new ApiError(refresh.status, messageFor(refresh.status, '/auth/refresh'));
+  }
+  if (!response.ok) throw new ApiError(response.status, messageFor(response.status, path));
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export const endpoints = {
+  user: () => api<User>('/auth/me'),
+  login: (email: string, password: string) => api<User>('/auth/login', { method: 'POST', body: { email, password } }),
+  register: (email: string, password: string) => api<{ message: string }>('/auth/register', { method: 'POST', body: { email, password } }),
+  logout: () => api<void>('/auth/logout', { method: 'POST' }),
+  status: () => api<AgentStatus>('/me/agent/status'),
+  activities: (query = '') => api<{ items: AgentActivity[]; offset: number; limit: number }>(`/me/agent/activities${query}`),
+  criteria: () => api<Criteria>('/me/search-criteria'),
+  saveCriteria: (data: Criteria, exists = true) => api<Criteria>('/me/search-criteria', { method: exists ? 'PATCH' : 'PUT', body: data }),
+  profile: () => api<Profile>('/me/professional-profile'),
+  saveProfile: (data: Partial<Profile>, exists = true) => api<Profile>('/me/professional-profile', { method: exists ? 'PATCH' : 'PUT', body: data }),
+  savedJobs: () => api<SavedJob[]>('/me/saved-jobs'),
+  saveJob: (vacancy_id: string) => api<SavedJob>('/me/saved-jobs', { method: 'PUT', body: { vacancy_id } }),
+  removeSavedJob: (id: string) => api<void>(`/me/saved-jobs/${id}`, { method: 'DELETE' }),
+  search: () => api<{ result: string; reason_code: string | null; search: SearchResult | null }>('/me/agent/search', { method: 'POST' }),
+  compatibility: (id: string) => api<{ result: string; reason_code: string | null; compatibility: SearchResult['items'][number]['compatibility'] | null }>(`/me/agent/vacancies/${id}/compatibility`),
+  prepareDraft: (id: string) => api<{ result: string; reason_code: string | null; draft: Draft | null }>(`/me/agent/vacancies/${id}/draft`, { method: 'POST' }),
+  searchResults: () => api<SearchResult>('/me/job-search/results'),
+  drafts: () => api<Draft[]>('/me/application-drafts'),
+  editDraft: (draft: Draft, edits: Array<{ item_id: string; content: string }>, resolve_pending: string[]) => api<Draft>(`/me/application-drafts/${draft.id}`, { method: 'PATCH', body: { expected_version: draft.version, edits, resolve_pending } }),
+  deleteDraft: (id: string) => api<void>(`/me/application-drafts/${id}`, { method: 'DELETE' }),
+  regenerateDraft: (vacancy_id: string) => api<Draft>('/me/application-drafts', { method: 'POST', body: { vacancy_id } }),
+  createApplication: (data: { vacancy_id: string; draft_id: string | null }) => api<Application>('/me/applications', { method: 'POST', body: data }),
+  applications: (status?: string) => api<{ items: ApplicationItem[]; offset: number; limit: number }>(`/me/applications${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  application: (id: string) => api<Application>(`/me/applications/${id}`),
+  patchApplication: (item: Application, notes: string) => api<Application>(`/me/applications/${item.id}`, { method: 'PATCH', body: { version: item.version, notes } }),
+  changeApplicationStatus: (item: Application, status: string, applied_at?: string) => api<Application>(`/me/applications/${item.id}/status`, { method: 'POST', body: { version: item.version, status, ...(applied_at ? { applied_at } : {}) } }),
+  cancelApplication: (item: Application) => api<Application>(`/me/applications/${item.id}/cancel`, { method: 'POST', body: { version: item.version } }),
+};

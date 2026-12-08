@@ -26,3 +26,10 @@ htmlcov/
 # Sistema operacional
 .DS_Store
 Thumbs.db
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example

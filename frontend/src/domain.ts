@@ -1,0 +1,131 @@
+export type User = { id: string; email: string; created_at: string };
+
+export type AgentStatus = {
+  profile_exists: boolean;
+  criteria_exists: boolean;
+  providers_enabled_count: number;
+  saved_vacancies_count: number;
+  drafts_count: number;
+  active_applications_count: number;
+  last_activity_at: string | null;
+  missing_codes: string[];
+};
+
+export type AgentActivity = {
+  id: string;
+  occurred_at: string;
+  activity_type: 'job_search' | 'compatibility_analysis' | 'draft_prepared';
+  result: 'success' | 'failed' | 'blocked';
+  reason_code: string | null;
+  vacancy_id: string | null;
+  draft_id: string | null;
+  items_count: number | null;
+};
+
+export type Vacancy = {
+  title: string;
+  professional_area: string | null;
+  requirements: Array<{ category: string; description: string; importance: string; minimum_proficiency: string | null; minimum_years: number | null }>;
+  provider_id: string | null;
+  external_id: string | null;
+  company: string | null;
+  original_url: string | null;
+  description: string | null;
+  location: string | null;
+  work_mode: string | null;
+  seniority: string | null;
+  salary_min: string | null;
+  salary_max: string | null;
+  salary_currency: string | null;
+  published_at: string | null;
+  expires_at: string | null;
+  collected_at: string | null;
+  updated_at: string | null;
+};
+
+export type SearchResult = {
+  status: string;
+  message: string;
+  provider_ids: string[];
+  failures: Array<{ provider_id: string; code: string }>;
+  items: Array<{ vacancy_id: string; vacancy: Vacancy; compatibility: Compatibility }>;
+};
+
+export type Compatibility = {
+  score: number;
+  coverage: number;
+  assessments: Array<{ category: string; description: string; importance: string; status: string; explanation: string; evidence: string[] }>;
+};
+
+export type SavedJob = { vacancy_id: string; saved_at: string; vacancy: Vacancy };
+
+export type Profile = {
+  name: string | null;
+  professional_summary: string | null;
+  location: string | null;
+  technical_skills: string[];
+  behavioral_skills: string[];
+  technologies: string[];
+  education: Array<{ institution: string; degree: string | null; field_of_study: string | null; start_date: string | null; end_date: string | null; description: string | null }>;
+  experience: Array<{ organization: string; role: string; start_date: string | null; end_date: string | null; description: string | null; is_current: boolean }>;
+  languages: Array<{ name: string; proficiency: string }>;
+  projects: Array<{ name: string; description: string | null; url: string | null; start_date: string | null; end_date: string | null }>;
+  courses_certifications: Array<{ name: string; issuer: string | null; issue_date: string | null; expiration_date: string | null; credential_url: string | null }>;
+  links: Array<{ label: string; url: string }>;
+};
+
+export type Criteria = {
+  professional_area: string | null;
+  desired_title: string | null;
+  work_mode: string | null;
+  location: string | null;
+  seniority: string | null;
+  salary_min: string | null;
+  salary_max: string | null;
+  skills: string[];
+};
+
+export type DraftItem = { id: string; item_type: string; position: number; label: string; content: string; sources: string[]; user_edited: boolean };
+export type DraftPending = { id: string; key: string; description: string; resolved: boolean };
+export type Draft = { id: string; vacancy_id: string; version: number; created_at: string; updated_at: string; items: DraftItem[]; pending: DraftPending[] };
+
+export type ApplicationStatus = 'preparing' | 'ready_to_submit' | 'submitted' | 'under_review' | 'interview' | 'rejected' | 'cancelled' | 'submission_error';
+export type ApplicationItem = { id: string; vacancy_id: string; draft_id: string | null; vacancy_title: string; company_name: string | null; platform: string | null; status: ApplicationStatus; applied_at: string | null; notes: string | null; outcome: string | null; version: number; created_at: string; updated_at: string };
+export type Application = ApplicationItem & {
+  snapshot: Array<{ item_type: string; position: number; label: string; content: string }>;
+  history: Array<{ id: string; occurred_at: string; event_type: string; previous_status: ApplicationStatus | null; new_status: ApplicationStatus | null; changed_fields: string[]; origin: string }>;
+};
+
+export const MISSING_LABELS: Record<string, string> = {
+  profile_missing: 'Complete seu perfil profissional',
+  criteria_missing: 'Defina seus critérios de busca',
+  no_providers_configured: 'Nenhum provedor de vagas configurado',
+  providers_unavailable: 'Provedores de vagas indisponíveis',
+  partial_provider_failure: 'Alguns provedores falharam',
+  vacancy_not_found: 'Vaga não encontrada',
+  draft_preparation_failed: 'Não foi possível preparar o rascunho',
+  draft_conflict: 'O rascunho mudou durante a atualização',
+};
+
+export const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  preparing: 'Em preparação', ready_to_submit: 'Pronta para envio', submitted: 'Enviada',
+  under_review: 'Em análise', interview: 'Entrevista', rejected: 'Não selecionada',
+  cancelled: 'Cancelada', submission_error: 'Erro no envio',
+};
+
+export const TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
+  preparing: ['ready_to_submit', 'cancelled'],
+  ready_to_submit: ['submitted', 'preparing', 'cancelled', 'submission_error'],
+  submission_error: ['ready_to_submit', 'cancelled'],
+  submitted: ['under_review', 'interview', 'rejected', 'cancelled'],
+  under_review: ['interview', 'rejected', 'cancelled'],
+  interview: ['under_review', 'rejected', 'cancelled'],
+  rejected: [], cancelled: [],
+};
+
+export function activityLabel(activity: AgentActivity): string {
+  const kind = { job_search: 'Busca de vagas', compatibility_analysis: 'Análise de compatibilidade', draft_prepared: 'Rascunho preparado' }[activity.activity_type];
+  const result = { success: 'concluída', failed: 'com falha', blocked: 'em espera' }[activity.result];
+  const reason = activity.reason_code ? MISSING_LABELS[activity.reason_code] : undefined;
+  return `${kind} ${result}${reason ? ` · ${reason}` : ''}`;
+}
