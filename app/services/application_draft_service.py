@@ -49,8 +49,151 @@ def _resolve(root: object, path: str) -> object:
     return current
 
 
+def _render_known_template(item: DraftItem, roots: dict[str, object]) -> str:
+    """Renderiza somente templates fixos e origens previamente permitidas."""
+    paths = item.sources
+    raw_values = [_resolve(roots, path) for path in paths]
+    if any(value is None for value in raw_values):
+        raise DraftFactValidationError("Uma origem do rascunho não contém um valor informado.")
+    values = [_plain(value) for value in raw_values]
+    kind, label = item.item_type, item.label
+
+    if kind is DraftItemType.RESUME_SECTION:
+        if label == "Nome" and paths == ("profile.name",):
+            return values[0]
+        if label == "Resumo profissional" and paths == ("profile.professional_summary",):
+            return values[0]
+        if label == "Competências":
+            if not paths or any(
+                not re.fullmatch(r"profile\.(technical_skills|technologies|behavioral_skills)\[\d+\]", path)
+                for path in paths
+            ):
+                raise DraftFactValidationError("As origens de competências não são válidas.")
+            return ", ".join(values)
+        if label == "Experiência":
+            matched = [re.fullmatch(r"profile\.experience\[(\d+)\]\.(role|organization|description)", path) for path in paths]
+            if (
+                len(paths) not in (2, 3)
+                or any(match is None for match in matched)
+                or len({match.group(1) for match in matched if match}) != 1
+                or [match.group(2) for match in matched if match] not in (["role", "organization"], ["role", "organization", "description"])
+            ):
+                raise DraftFactValidationError("As origens da experiência não são válidas.")
+            return " — ".join(values)
+        if label == "Formação":
+            allowed = ["degree", "field_of_study", "institution", "description"]
+            matched = [re.fullmatch(r"profile\.education\[(\d+)\]\.([a-z_]+)", path) for path in paths]
+            fields = [match.group(2) for match in matched if match]
+            if (
+                not paths or any(match is None for match in matched)
+                or len({match.group(1) for match in matched if match}) != 1
+                or fields != [field for field in allowed if field in fields]
+            ):
+                raise DraftFactValidationError("As origens da formação não são válidas.")
+            return " — ".join(values)
+        if label == "Idioma" and len(paths) == 2:
+            names = re.fullmatch(r"profile\.languages\[(\d+)\]\.name", paths[0])
+            proficiency = re.fullmatch(r"profile\.languages\[(\d+)\]\.proficiency", paths[1])
+            if not names or not proficiency or names.group(1) != proficiency.group(1):
+                raise DraftFactValidationError("As origens do idioma não são válidas.")
+            return f"{values[0]}: {values[1]}"
+        if label == "Projeto":
+            allowed = ["name", "description", "url"]
+            matched = [re.fullmatch(r"profile\.projects\[(\d+)\]\.([a-z]+)", path) for path in paths]
+            fields = [match.group(2) for match in matched if match]
+            if (
+                not fields or fields[0] != "name" or any(match is None for match in matched)
+                or len({match.group(1) for match in matched if match}) != 1
+                or fields != [field for field in allowed if field in fields]
+            ):
+                raise DraftFactValidationError("As origens do projeto não são válidas.")
+            return " — ".join(values)
+        if label == "Curso ou certificação":
+            allowed = ["name", "issuer", "credential_url"]
+            matched = [re.fullmatch(r"profile\.courses_certifications\[(\d+)\]\.([a-z_]+)", path) for path in paths]
+            fields = [match.group(2) for match in matched if match]
+            if (
+                not fields or fields[0] != "name" or any(match is None for match in matched)
+                or len({match.group(1) for match in matched if match}) != 1
+                or fields != [field for field in allowed if field in fields]
+            ):
+                raise DraftFactValidationError("As origens da certificação não são válidas.")
+            return " — ".join(values)
+        if label == "Link profissional" and len(paths) == 2:
+            label_path = re.fullmatch(r"profile\.links\[(\d+)\]\.label", paths[0])
+            url_path = re.fullmatch(r"profile\.links\[(\d+)\]\.url", paths[1])
+            if not label_path or not url_path or label_path.group(1) != url_path.group(1):
+                raise DraftFactValidationError("As origens do link não são válidas.")
+            return f"{values[0]}: {values[1]}"
+        raise DraftFactValidationError("Seção de currículo sem template autorizado.")
+
+    if kind is DraftItemType.COVER_LETTER and label == "Carta de apresentação":
+        if not paths or paths[0] != "vacancy.title":
+            raise DraftFactValidationError("A carta não referencia o título da vaga.")
+        cursor = 1
+        title = values[0]
+        company = None
+        candidate_name = None
+        if cursor < len(paths) and paths[cursor] == "vacancy.company":
+            company = values[cursor]
+            cursor += 1
+        if cursor < len(paths) and paths[cursor] == "profile.name":
+            candidate_name = values[cursor]
+            cursor += 1
+        skill_values: list[str] = []
+        skill_pattern = re.compile(r"profile\.(technical_skills|technologies|behavioral_skills)\[\d+\]")
+        while cursor < len(paths) and skill_pattern.fullmatch(paths[cursor]):
+            skill_values.append(values[cursor])
+            cursor += 1
+        experience_values: list[str] = []
+        if cursor < len(paths):
+            if cursor + 2 != len(paths):
+                raise DraftFactValidationError("As origens da experiência na carta não são válidas.")
+            role = re.fullmatch(r"profile\.experience\[(\d+)\]\.role", paths[cursor])
+            organization = re.fullmatch(r"profile\.experience\[(\d+)\]\.organization", paths[cursor + 1])
+            if not role or not organization or role.group(1) != organization.group(1):
+                raise DraftFactValidationError("As origens da experiência na carta não são válidas.")
+            experience_values = [values[cursor], values[cursor + 1]]
+        paragraphs = [f"Tenho interesse na vaga de {title}" + (f" na {company}" if company else "") + "."]
+        if candidate_name:
+            paragraphs.append(f"Meu nome é {candidate_name}.")
+        if skill_values:
+            paragraphs.append("No meu perfil, constam estas competências relacionadas: " + ", ".join(skill_values) + ".")
+        if experience_values:
+            paragraphs.append("O perfil também registra a experiência: " + " — ".join(experience_values) + ".")
+        if len(paragraphs) == 1 and not candidate_name:
+            raise DraftFactValidationError("A carta não contém fatos profissionais de origem.")
+        paragraphs.extend(["Atenciosamente,"] + ([candidate_name] if candidate_name else []))
+        return "\n\n".join(paragraphs)
+
+    if kind is DraftItemType.ANSWER:
+        if label == "Localização" and len(paths) == 1 and paths[0] in {"profile.location", "criteria.location"}:
+            return values[0]
+        if label == "Modalidade" and paths == ("criteria.work_mode",):
+            return values[0]
+        if label == "Idiomas":
+            if not paths or len(paths) % 2:
+                raise DraftFactValidationError("As origens dos idiomas não são válidas.")
+            pairs = []
+            for index in range(0, len(paths), 2):
+                name = re.fullmatch(r"profile\.languages\[(\d+)\]\.name", paths[index])
+                level = re.fullmatch(r"profile\.languages\[(\d+)\]\.proficiency", paths[index + 1])
+                if not name or not level or name.group(1) != level.group(1):
+                    raise DraftFactValidationError("As origens dos idiomas não são válidas.")
+                pairs.append(f"{values[index]}: {values[index + 1]}")
+            return ", ".join(pairs)
+        if label == "Faixa salarial indicada nos critérios":
+            allowed = ["criteria.salary_min", "criteria.salary_max"]
+            if not paths or paths != tuple(path for path in allowed if path in paths):
+                raise DraftFactValidationError("As origens salariais não são válidas.")
+            return "Faixa salarial buscada: " + " a ".join(values)
+        raise DraftFactValidationError("Resposta sem template autorizado.")
+
+    raise DraftFactValidationError("Tipo de item sem template autorizado.")
+
+
 class FactValidator:
-    """Confere caminhos de origem e a presença literal das fontes no texto."""
+    """Aceita itens não editados somente se coincidirem com templates conhecidos."""
 
     def validate(
         self,
@@ -61,27 +204,26 @@ class FactValidator:
         criteria: SearchCriteria | None = None,
     ) -> None:
         roots = {"profile": profile, "vacancy": vacancy, "criteria": criteria}
-        template_words = {"Tenho", "Meu", "No", "O", "Atenciosamente", "Faixa"}
         for item in items:
             if item.user_edited:
                 continue
             if not item.sources:
                 raise DraftFactValidationError("Todo item gerado precisa de ao menos uma origem.")
-            sourced_tokens: set[str] = set()
+            try:
+                expected_content = _render_known_template(item, roots)
+            except DraftFactValidationError:
+                raise
+            except (AttributeError, IndexError, KeyError, TypeError):
+                raise DraftFactValidationError("O rascunho referencia uma origem inexistente.") from None
+            if item.content != expected_content:
+                raise DraftFactValidationError(
+                    "O item contém texto fora do template ou valores que não correspondem às origens."
+                )
             for source in item.sources:
                 try:
-                    value = _resolve(roots, source)
+                    _resolve(roots, source)
                 except (AttributeError, IndexError, KeyError, TypeError):
                     raise DraftFactValidationError("O rascunho referencia uma origem inexistente.") from None
-                rendered = _plain(value)
-                if not rendered or rendered.casefold() not in item.content.casefold():
-                    raise DraftFactValidationError("O conteúdo não corresponde à origem declarada.")
-                sourced_tokens.update(token.casefold() for token in re.findall(r"[\wÀ-ÿ]+", rendered))
-            # Os builders usam frases fixas curtas; nomes e termos iniciados
-            # por maiúscula precisam estar literalmente nas fontes do item.
-            for token in re.findall(r"\b[A-ZÀ-Þ][\wÀ-ÿ]*\b", item.content):
-                if token not in template_words and token.casefold() not in sourced_tokens:
-                    raise DraftFactValidationError("O texto cita um nome ou termo sem evidência nas origens.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,21 +405,50 @@ class ApplicationDraftService:
         for answer in answers:
             generated.append(DraftItem(answer.item_type, len(generated), answer.label, answer.content, answer.sources))
 
-        # Na regeneração, preserva os itens editados pelo usuário e acrescenta
-        # o novo conteúdo gerado depois deles; nada é descartado silenciosamente.
-        preserved = list(existing.items) if existing else []
-        edited = [item for item in preserved if item.user_edited]
-        for index, item in enumerate(edited):
-            edited[index] = DraftItem(item.item_type, index, item.label, item.content, item.sources, True, item.id)
-        offset = len(edited)
-        generated = [DraftItem(item.item_type, offset + i, item.label, item.content, item.sources) for i, item in enumerate(generated)]
+        edited = sorted(
+            (item for item in (existing.items if existing else ()) if item.user_edited),
+            key=lambda item: (item.position, str(item.id)),
+        )
+        edited_positions = {item.position for item in edited}
+        edited_slots = {(item.item_type, item.label) for item in edited}
+        retained_generated: list[DraftItem] = []
+        conflicts: list[DraftPending] = []
+        for item in generated:
+            conflicting_edit = next(
+                (
+                    edit for edit in edited
+                    if (
+                        (item.position in edited_positions and edit.position == item.position)
+                        or (item.item_type, item.label) == (edit.item_type, edit.label)
+                    )
+                ),
+                None,
+            )
+            if conflicting_edit is not None:
+                conflicts.append(
+                    DraftPending(
+                        f"regeneration_conflict_{conflicting_edit.id.hex}_{item.position}",
+                        f"A seção '{item.label}' foi regenerada, mas a edição do usuário foi preservada no lugar; revise-a manualmente.",
+                    )
+                )
+                continue
+            retained_generated.append(item)
+
+        combined = sorted(
+            [*edited, *retained_generated],
+            key=lambda item: (item.position, 0 if item.user_edited else 1, str(item.id)),
+        )
+        all_items = tuple(
+            DraftItem(item.item_type, index, item.label, item.content, item.sources, item.user_edited, item.id)
+            for index, item in enumerate(combined)
+        )
         old_pending = {p.key: p for p in (existing.pending if existing else ())}
-        merged_pending = tuple(
+        current_pending = [
             DraftPending(p.key, p.description, old_pending[p.key].resolved, old_pending[p.key].id)
             if p.key in old_pending else p
-            for p in pendings
-        )
-        all_items = tuple(edited + generated)
+            for p in (*pendings, *conflicts)
+        ]
+        merged_pending = tuple(current_pending)
         self.validator.validate(all_items, profile=profile, vacancy=vacancy, criteria=criteria)
         compatibility = CompatibilityService().evaluate(profile, vacancy)
         draft = ApplicationDraft(

@@ -6,18 +6,19 @@ from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.dependencies import get_db_session
 from app.api.routes.application_drafts import router
 from app.db.models import ApplicationDraftORM, UserORM
 from app.db.session import create_session_factory
 from app.main import create_app
-from app.models.application_draft import ApplicationDraft, DraftItem, DraftItemType
+from app.models.application_draft import ApplicationDraft, DraftItem, DraftItemType, DraftPending
 from app.models.job_vacancy import JobRequirement, JobVacancy
-from app.models.professional_profile import Experience, ProfessionalProfile
+from app.models.professional_profile import Experience, Language, ProfessionalProfile
 from app.repositories.application_draft_repository import ApplicationDraftRepository
 from app.repositories.job_vacancy_repository import JobVacancyRepository
+from app.repositories.job_vacancy_repository import VacancyHasApplicationDraftsError
 from app.repositories.professional_profile_repository import ProfessionalProfileRepository
 from app.services.application_draft_service import (
     ApplicationDraftService,
@@ -75,6 +76,42 @@ def test_fact_validator_rejects_missing_origins_and_unknown_references() -> None
     )
     with pytest.raises(DraftFactValidationError):
         validator.validate((invented,), profile=profile, vacancy=vacancy)
+    missing_source = DraftItem("resume_section", 0, "Nome", "None", ("profile.name",))
+    with pytest.raises(DraftFactValidationError):
+        validator.validate((missing_source,), profile=ProfessionalProfile(), vacancy=vacancy)
+
+
+def test_fact_validator_rejects_adversarial_claims_and_wrong_record_origin() -> None:
+    profile = ProfessionalProfile(
+        name="Ana Silva",
+        professional_summary="Atua com análise de dados.",
+        experience=(
+            Experience("Empresa Alfa", "Analista", description="Apoio em relatórios."),
+            Experience("Empresa Beta", "Coordenadora", description="Organização de projetos."),
+        ),
+        languages=(Language("Inglês", "básico"),),
+    )
+    vacancy = _vacancy()
+    adversarial = (
+        DraftItem("resume_section", 0, "Resumo profissional", "tenho 5 anos de experiência", ("profile.professional_summary",)),
+        DraftItem("resume_section", 0, "Experiência", "aumentei as vendas em 30%", ("profile.experience[0].description",)),
+        DraftItem("resume_section", 0, "Experiência", "formado em engenharia", ("profile.professional_summary",)),
+        DraftItem("resume_section", 0, "Idioma", "Inglês: fluente", ("profile.languages[0].name",)),
+        DraftItem(
+            "resume_section", 0, "Experiência", "Coordenadora — Empresa Beta",
+            ("profile.experience[0].role", "profile.experience[0].organization"),
+        ),
+    )
+    validator = FactValidator()
+    for item in adversarial:
+        with pytest.raises(DraftFactValidationError):
+            validator.validate((item,), profile=profile, vacancy=vacancy)
+
+
+def test_fact_validator_skips_origin_checks_for_user_edited_items() -> None:
+    item = DraftItem("answer", 0, "Resposta editada", "tenho 5 anos de experiência", user_edited=True)
+    FactValidator().validate((item,), profile=ProfessionalProfile(), vacancy=_vacancy())
+    assert item.user_edited is True
 
 
 def test_regeneration_preserves_user_edited_items_and_replaces_generated_content() -> None:
@@ -89,12 +126,44 @@ def test_regeneration_preserves_user_edited_items_and_replaces_generated_content
         version=first.version,
         created_at=first.created_at,
         items=(edited, *first.items[1:]),
-        pending=first.pending,
+        pending=(
+            DraftPending(first.pending[0].key, first.pending[0].description, True, first.pending[0].id),
+            *first.pending[1:],
+        ),
     )
     regenerated = service.generate(UUID(int=1), UUID(int=2), profile, _vacancy(), existing=existing).draft
     assert regenerated.items[0].content == "Texto revisado pela usuária."
     assert regenerated.items[0].user_edited is True
     assert any(item.content == "Resumo original." for item in regenerated.items)
+    assert sum(item.label == "Nome" for item in regenerated.items) == 1
+    assert any(item.key.startswith("regeneration_conflict_") for item in regenerated.pending)
+    assert regenerated.pending[0].resolved is True
+    assert regenerated.pending[0].id == existing.pending[0].id
+
+
+def test_repeated_regeneration_does_not_duplicate_generated_sections() -> None:
+    service = ApplicationDraftService()
+    profile = ProfessionalProfile(name="Ana", professional_summary="Resumo atual.")
+    first = service.generate(UUID(int=1), UUID(int=2), profile, _vacancy()).draft
+    second = service.generate(UUID(int=1), UUID(int=2), profile, _vacancy(), existing=first).draft
+    third = service.generate(UUID(int=1), UUID(int=2), profile, _vacancy(), existing=second).draft
+    assert [(item.item_type, item.label, item.content) for item in second.items] == [
+        (item.item_type, item.label, item.content) for item in third.items
+    ]
+    assert len({(item.item_type, item.label) for item in third.items}) == len(third.items)
+
+
+def test_regeneration_replaces_unedited_content_when_profile_changes() -> None:
+    service = ApplicationDraftService()
+    old_profile = ProfessionalProfile(name="Ana", professional_summary="Resumo antigo do perfil.")
+    original = service.generate(UUID(int=1), UUID(int=2), old_profile, _vacancy()).draft
+    new_profile = ProfessionalProfile(name="Ana", professional_summary="Resumo atualizado do perfil.")
+    regenerated = service.generate(UUID(int=1), UUID(int=2), new_profile, _vacancy(), existing=original).draft
+    contents = [item.content for item in regenerated.items]
+    assert "Resumo atualizado do perfil." in contents
+    assert "Resumo antigo do perfil." not in contents
+    assert sum(item.label == "Nome" for item in regenerated.items) == 1
+    assert not any(item.key.startswith("regeneration_conflict_") for item in regenerated.pending)
 
 
 @pytest.fixture
@@ -133,7 +202,7 @@ def _csrf(credentials: dict[str, str]) -> dict[str, str]:
     return {"X-CSRF-Token": credentials["csrf_token"]}
 
 
-def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client) -> None:
+def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client, caplog) -> None:
     client, factory = draft_client
     with factory.begin() as session:
         vacancy_id = JobVacancyRepository().create(session, _vacancy())
@@ -162,9 +231,54 @@ def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client) -> No
         headers=_csrf(bia),
     ).status_code == 404
     assert client.delete(f"/me/application-drafts/{draft['id']}", headers=_csrf(bia)).status_code == 404
-    assert client.get("/me/application-drafts").json() == []
+    assert client.get("/me/application-drafts", params={"user_id": str(ana_user.id)}).json() == []
+    assert client.get(f"/me/application-drafts/{ana_user.id}").status_code == 404
+    bia_draft = client.post(
+        "/me/application-drafts", json={"vacancy_id": str(vacancy_id)}, headers=_csrf(bia)
+    )
+    assert bia_draft.status_code == 200
+    assert bia_draft.json()["id"] != draft["id"]
+    bia_regenerated = client.post(
+        "/me/application-drafts", json={"vacancy_id": str(vacancy_id)}, headers=_csrf(bia)
+    )
+    assert bia_regenerated.status_code == 200
+    assert bia_regenerated.json()["id"] == bia_draft.json()["id"]
+    assert len(client.get("/me/application-drafts").json()) == 1
+    ana_draft_while_bia_regenerates = client.get(f"/me/application-drafts/{draft['id']}")
+    assert ana_draft_while_bia_regenerates.status_code == 404
+
+    invalid_csrf = {"X-CSRF-Token": "token-csrf-invalido"}
+    assert client.patch(
+        f"/me/application-drafts/{bia_draft.json()['id']}",
+        json={"expected_version": bia_regenerated.json()["version"], "edits": []},
+    ).status_code == 403
+    assert client.post(
+        "/me/application-drafts", json={"vacancy_id": str(vacancy_id)}, headers=invalid_csrf
+    ).status_code == 403
+    assert client.patch(
+        f"/me/application-drafts/{bia_draft.json()['id']}",
+        json={"expected_version": bia_regenerated.json()["version"], "edits": []},
+        headers=invalid_csrf,
+    ).status_code == 403
+    assert client.delete(f"/me/application-drafts/{bia_draft.json()['id']}", headers=invalid_csrf).status_code == 403
+
+    invalid_payload = client.patch(
+        f"/me/application-drafts/{bia_draft.json()['id']}",
+        json={"expected_version": 1, "edits": [], "user_id": "texto secreto de teste"},
+        headers=_csrf(bia),
+    )
+    assert invalid_payload.status_code == 422
+    assert "texto secreto de teste" not in invalid_payload.text
+    assert "texto secreto de teste" not in caplog.text
+
+    assert client.get("/me/application-drafts").status_code == 200
 
     _use(client, ana)
+    assert len(client.get("/me/application-drafts", params={"user_id": "00000000-0000-0000-0000-000000000000"}).json()) == 1
+    ana_draft_after_bia_regeneration = client.get(f"/me/application-drafts/{draft['id']}")
+    assert ana_draft_after_bia_regeneration.status_code == 200
+    assert ana_draft_after_bia_regeneration.json()["version"] == draft["version"]
+    assert ana_draft_after_bia_regeneration.json()["items"] == draft["items"]
     item = draft["items"][0]
     patched = client.patch(
         f"/me/application-drafts/{draft['id']}",
@@ -192,6 +306,25 @@ def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client) -> No
     assert stale.status_code == 409
     assert client.delete(f"/me/application-drafts/{draft['id']}").status_code == 403
     assert client.delete(f"/me/application-drafts/{draft['id']}", headers=_csrf(ana)).status_code == 204
+
+
+def test_invalid_generated_draft_returns_sanitized_error_without_partial_save(draft_client, monkeypatch) -> None:
+    client, factory = draft_client
+    with factory.begin() as session:
+        vacancy_id = JobVacancyRepository().create(session, _vacancy())
+    credentials = _login(client, "validation@example.com")
+
+    def reject_generation(*_args, **_kwargs):
+        raise DraftFactValidationError("conteúdo pessoal que não deve vazar")
+
+    monkeypatch.setattr(ApplicationDraftService, "generate", reject_generation)
+    response = client.post(
+        "/me/application-drafts", json={"vacancy_id": str(vacancy_id)}, headers=_csrf(credentials)
+    )
+    assert response.status_code == 422
+    assert "conteúdo pessoal" not in response.text
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(ApplicationDraftORM)) == 0
 
 
 def test_repository_unique_user_vacancy_and_rollback_on_duplicate(database_engine) -> None:
@@ -226,19 +359,14 @@ def test_repository_unique_user_vacancy_and_rollback_on_duplicate(database_engin
 
 
 def test_vacancy_delete_is_restricted_while_draft_exists(db_session) -> None:
-    from app.db.models import JobVacancyORM
-
     user_id = UUID(int=6)
     db_session.add(UserORM(id=user_id))
     vacancy_id = JobVacancyRepository().create(db_session, _vacancy())
     draft = ApplicationDraftService().generate(user_id, vacancy_id, ProfessionalProfile(name="Ana"), _vacancy()).draft
     ApplicationDraftRepository().save(db_session, draft)
     db_session.commit()
-    vacancy = db_session.get(JobVacancyORM, vacancy_id)
-    db_session.delete(vacancy)
-    with pytest.raises(IntegrityError):
-        db_session.flush()
-    db_session.rollback()
+    with pytest.raises(VacancyHasApplicationDraftsError, match="rascunhos de candidatura"):
+        JobVacancyRepository().delete(db_session, vacancy_id)
     assert ApplicationDraftRepository().get_by_id(db_session, user_id, draft.id) is not None
 
 
