@@ -15,6 +15,10 @@ class AmbiguousVacancyIdentityError(ValueError):
     """A URL corresponde a mais de uma vaga e não permite uma mesclagem segura."""
 
 
+class VacancyHasApplicationDraftsError(ValueError):
+    """A exclusão foi bloqueada porque a vaga é referenciada por rascunhos."""
+
+
 class JobVacancyRepository:
     """Converte vagas entre domínio e ORM e protege a identidade do catálogo."""
 
@@ -70,7 +74,23 @@ class JobVacancyRepository:
         if row is None:
             return False
         session.delete(row)
-        session.flush()
+        try:
+            session.flush()
+        except IntegrityError as error:
+            original = getattr(error, "orig", None)
+            message = str(original or "").casefold()
+            sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+            constraint = str(getattr(getattr(original, "diag", None), "constraint_name", "")).casefold()
+            is_draft_restriction = (
+                "foreign key constraint failed" in message
+                or (sqlstate == "23503" and "application_drafts" in constraint)
+            )
+            if not is_draft_restriction:
+                raise
+            session.rollback()
+            raise VacancyHasApplicationDraftsError(
+                "A vaga não pode ser excluída enquanto houver rascunhos de candidatura vinculados."
+            ) from None
         return True
 
     def _find_existing(self, session: Session, vacancy: JobVacancy) -> JobVacancyORM | None:
