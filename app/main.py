@@ -16,6 +16,7 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.personal_data import router as personal_data_router
 from app.api.routes.saved_jobs import router as saved_jobs_router
 from app.api.routes.job_search import router as job_search_router
+from app.api.routes.application_drafts import router as application_drafts_router
 from app.db.session import create_database_engine, create_session_factory
 from app.security.rate_limiting import (
     AuthRateLimitPolicy,
@@ -144,6 +145,7 @@ def create_app(
     application.include_router(personal_data_router)
     application.include_router(saved_jobs_router)
     application.include_router(job_search_router)
+    application.include_router(application_drafts_router)
 
     @application.exception_handler(RequestValidationError)
     async def sanitized_validation_error(

@@ -4,7 +4,7 @@ Plataforma multiusuário de apoio à busca de vagas e preparação de candidatur
 
 ## Estado do projeto
 
-Este repositório contém uma API FastAPI com autenticação, isolamento multiusuário, persistência SQLAlchemy/Alembic, critérios de busca, perfil profissional, avaliação de compatibilidade, contratos e orquestração para busca de vagas e lista pessoal. Nenhum provedor externo está habilitado; portanto, ainda não há busca real em plataformas. Também não há preparação ou envio de candidaturas, provedor de IA ou implantação em nuvem. O projeto não usa scraping, robôs de navegador ou automações que contornem proteções ou termos de plataformas.
+Este repositório contém uma API FastAPI com autenticação, isolamento multiusuário, persistência SQLAlchemy/Alembic, critérios de busca, perfil profissional, avaliação de compatibilidade, contratos e orquestração para busca de vagas e lista pessoal. Nenhum provedor externo está habilitado; portanto, ainda não há busca real em plataformas. A preparação de candidaturas está disponível como rascunhos determinísticos baseados no perfil e na vaga; não há envio de candidaturas, provedor de IA ou implantação em nuvem. O projeto não usa scraping, robôs de navegador ou automações que contornem proteções ou termos de plataformas.
 
 Qualquer integração depende das permissões e dos termos aplicáveis a cada provedor e organização. Envio automático de candidaturas não está disponível; exigirá integração oficialmente autorizada e habilitação prévia pelo usuário.
 
@@ -41,6 +41,9 @@ A primeira versão manterá um núcleo Python pequeno e adicionará módulos ape
 | `app/db/` | Base declarativa, engine, sessões e modelos ORM separados do domínio. |
 | `app/repositories/` | Persistência e conversão dos critérios, perfil, catálogo compartilhado e associações pessoais de vagas salvas. |
 | `app/api/routes/saved_jobs.py` | Rotas autenticadas para salvar, listar e remover vagas da lista pessoal. |
+| `app/models/application_draft.py`, `app/services/application_draft_service.py` | Modelo e geração determinística de rascunhos de currículo, carta e respostas, com validação de origens. |
+| `app/repositories/application_draft_repository.py`, `app/api/routes/application_drafts.py` | Persistência e API isoladas por usuário para criar/regenerar, listar, consultar, editar e excluir rascunhos. |
+| `app/schemas/application_drafts.py` | Schemas estritos de entrada e saída dos rascunhos. |
 | `app/api/routes/job_search.py` | Rotas autenticadas para solicitar busca e consultar o catálogo filtrado. |
 | `migrations/` e `alembic.ini` | Revisões versionadas do esquema com Alembic. |
 | `tests/test_database_persistence.py` | Testes dos repositórios com SQLite em memória. |
@@ -108,6 +111,16 @@ Os critérios, perfis e vagas salvas são sempre delimitados ao `user_id` extra�
 Provedores são passados explicitamente a `create_app(job_search_providers=(...))`. O padrão é uma lista vazia. Cada adaptador declara `provider_id`, capacidades, restrições, métodos de busca e detalhes, e normaliza respostas para `JobVacancy`. A deduplicação usa provedor + identificador externo; URL canônica é fallback para registros sem identidade externa completa. Duas identidades fortes diferentes não são fundidas apenas por compartilharem URL. Quando nenhum provedor está configurado, a busca retorna o estado `nenhum_provedor_configurado`, sem criar vagas fictícias. O endpoint de resultados ainda pode mostrar vagas reais já existentes no catálogo local.
 
 O contrato futuro `ApplicationSubmissionProvider` é separado: encontrar uma vaga não concede capacidade de candidatura. Não há conector de busca ou candidatura habilitado. Antes de ativar uma fonte, valide permissão, termos, limites, retenção e custos; nenhum acesso privado ou autorização especial é presumido.
+
+## Preparação de candidaturas (Issue #24)
+
+`POST /me/application-drafts` cria ou regenera um rascunho para uma vaga do catálogo; `GET /me/application-drafts` lista os rascunhos do usuário, `GET /me/application-drafts/{id}` consulta um rascunho, `PATCH` edita o conteúdo dos itens ou marca pendências como resolvidas, e `DELETE` remove o rascunho. Mutação exige autenticação e CSRF; o proprietário vem exclusivamente da identidade autenticada. A edição parcial exige `expected_version`; versões obsoletas resultam em conflito HTTP 409.
+
+Currículo, carta e respostas são montados por regras determinísticas a partir dos dados informados no perfil, critérios de busca e vaga. Cada item gerado registra caminhos de origem estruturados e é validado antes de persistir. Informações ausentes viram pendências; disponibilidade e telefone, por exemplo, não são inventados. A validação não prova a veracidade do que o usuário informou e não substitui revisão humana. O usuário pode editar o texto; itens editados são marcados e preservados quando o rascunho é regenerado, enquanto o conteúdo gerado é atualizado.
+
+Rascunhos são dados pessoais armazenados em tabelas próprias e isolados por `user_id`. Excluir o usuário remove seus rascunhos em cascata. Excluir uma vaga referenciada é impedido pela chave estrangeira `RESTRICT`, evitando apagar rascunhos sem decisão explícita. O downgrade da migration é bloqueado enquanto houver rascunhos; antes de uma remoção deliberada de dados, faça e valide backup recuperável. Não há chamadas de IA ou APIs externas, upload, arquivos, PDF/DOCX ou envio de candidaturas nesta funcionalidade.
+
+Os testes de concorrência real dos rascunhos usam schema temporário e exigem `TEST_POSTGRESQL_URL`; sem essa variável, são ignorados. SQLite cobre a persistência local, mas não comprova o comportamento concorrente do PostgreSQL.
 
 ### Responsabilidades e limites dos provedores
 

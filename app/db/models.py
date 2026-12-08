@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    JSON,
     Numeric,
     String,
     Text,
@@ -49,6 +50,9 @@ class UserORM(Base):
     )
     saved_vacancies: Mapped[list["SavedJobORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    application_drafts: Mapped[list["ApplicationDraftORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
     )
 
 
@@ -361,6 +365,9 @@ class JobVacancyORM(Base):
     saved_by_users: Mapped[list["SavedJobORM"]] = relationship(
         back_populates="vacancy", cascade="all, delete-orphan", passive_deletes=True
     )
+    application_drafts: Mapped[list["ApplicationDraftORM"]] = relationship(
+        back_populates="vacancy", passive_deletes="all"
+    )
 
 
 class JobRequirementORM(Base):
@@ -401,3 +408,73 @@ class SavedJobORM(Base):
 
     user: Mapped[UserORM] = relationship(back_populates="saved_vacancies")
     vacancy: Mapped[JobVacancyORM] = relationship(back_populates="saved_by_users")
+
+
+class ApplicationDraftORM(Base):
+    """Rascunho pessoal; a vaga usa RESTRICT para impedir exclusão silenciosa."""
+
+    __tablename__ = "application_drafts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "vacancy_id", name="uq_application_draft_user_vacancy"),
+        Index("ix_application_drafts_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    vacancy_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="RESTRICT"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(nullable=False, default=1, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    user: Mapped[UserORM] = relationship(back_populates="application_drafts")
+    vacancy: Mapped[JobVacancyORM] = relationship(back_populates="application_drafts")
+    items: Mapped[list["ApplicationDraftItemORM"]] = relationship(
+        back_populates="draft", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="ApplicationDraftItemORM.position",
+    )
+    pending: Mapped[list["ApplicationDraftPendingORM"]] = relationship(
+        back_populates="draft", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="ApplicationDraftPendingORM.key",
+    )
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class ApplicationDraftItemORM(Base):
+    __tablename__ = "application_draft_items"
+    __table_args__ = (Index("ix_application_draft_items_draft_id", "draft_id"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    draft_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("application_drafts.id", ondelete="CASCADE"), nullable=False
+    )
+    item_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    position: Mapped[int] = mapped_column(nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sources: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    user_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+
+    draft: Mapped[ApplicationDraftORM] = relationship(back_populates="items")
+
+
+class ApplicationDraftPendingORM(Base):
+    __tablename__ = "application_draft_pending"
+    __table_args__ = (
+        UniqueConstraint("draft_id", "key", name="uq_application_draft_pending_key"),
+        Index("ix_application_draft_pending_draft_id", "draft_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    draft_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("application_drafts.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+
+    draft: Mapped[ApplicationDraftORM] = relationship(back_populates="pending")
