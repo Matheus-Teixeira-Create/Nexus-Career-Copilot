@@ -177,3 +177,29 @@ GitHub Actions é a primeira opção a avaliar para verificações leves e taref
 ## Licença
 
 Ainda não foi escolhida uma licença. Adicione uma antes de distribuir o projeto ou aceitar contribuições.
+
+
+## Gerenciamento de candidaturas (Issue #9)
+
+O m?dulo `/me/applications` registra e acompanha candidaturas que o pr?prio usu?rio informa. Ele n?o envia candidaturas a plataformas, n?o confirma submiss?es automaticamente e n?o implementa notifica??es. Todas as rotas exigem autentica??o; muta??es tamb?m exigem CSRF. O propriet?rio sempre vem da identidade autenticada, e recursos de outro usu?rio retornam `404`.
+
+Uma candidatura ? criada em `preparing`, com uma c?pia do t?tulo e da empresa da vaga. Se um rascunho do mesmo usu?rio e da mesma vaga for informado, seus itens s?o copiados para um snapshot ordenado. Esse snapshot n?o acompanha edi??es, regenera??es ou exclus?o posterior do rascunho. A exclus?o do rascunho apenas define `draft_id` como nulo; o snapshot permanece.
+
+Os estados e transi??es aceitos s?o:
+
+| Estado atual | Pr?ximos estados |
+| --- | --- |
+| `preparing` | `ready_to_submit`, `cancelled` |
+| `ready_to_submit` | `submitted`, `preparing`, `cancelled`, `submission_error` |
+| `submission_error` | `ready_to_submit`, `cancelled` |
+| `submitted` | `under_review`, `interview`, `rejected`, `cancelled` |
+| `under_review` | `interview`, `rejected`, `cancelled` |
+| `interview` | `under_review`, `rejected`, `cancelled` |
+| `rejected` | estado final |
+| `cancelled` | estado final |
+
+Ao registrar `submitted`, o usu?rio deve informar `applied_at`, que n?o pode estar no futuro. Essa data n?o pode ser alterada depois. Uma candidatura ativa (qualquer estado exceto `rejected` e `cancelled`) ? ?nica por usu?rio e vaga, com valida??o no servi?o e ?ndice ?nico parcial no banco. Ap?s `rejected` ou `cancelled`, outra candidatura para a mesma vaga pode ser criada.
+
+O hist?rico ? append-only no servi?o e registra cria??o, transi??es e quais campos foram editados, sem copiar o texto das observa??es ou do resultado. A lista aceita filtro por estado e pagina??o (`offset`, `limit`, m?ximo 100). Vers?es obsoletas e conflitos de unicidade retornam `409`. N?o existe opera??o para apagar uma candidatura ou seu hist?rico; cancelamento ? uma transi??o de estado. O conte?do do snapshot, as observa??es e os resultados s?o dados pessoais no banco, isolados pelo usu?rio autenticado; n?o s?o inclu?dos em logs. Esta etapa n?o define prazo de reten??o ou exporta??o, que dever?o ser tratados em uma pol?tica de privacidade e ciclo de vida de dados.
+
+Excluir uma vaga referenciada ? bloqueado por `RESTRICT`, com erro controlado compartilhado com a prote??o dos rascunhos. Uma futura limpeza do cat?logo dever? arquivar vagas ou tratar candidaturas e rascunhos por pol?tica expl?cita. O downgrade da migration de candidaturas recusa remover tabelas quando houver registros; fa?a e valide backup recuper?vel antes de qualquer manuten??o destrutiva.
