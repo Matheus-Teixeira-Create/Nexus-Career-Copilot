@@ -1,6 +1,6 @@
-# Agente de IA para LinkedIn
+# Nexus Career Copilot
 
-Plataforma multiusuário de apoio à busca de vagas e preparação de candidaturas, planejada para operar na nuvem e integrar diferentes provedores somente quando houver autorização. O LinkedIn é uma das plataformas de interesse, sem presumir acesso a APIs privadas ou permissões especiais.
+O Nexus Career Copilot é uma plataforma multiusuário de apoio à busca de vagas e preparação de candidaturas, planejada para operar na nuvem e integrar diferentes provedores somente quando houver autorização. O LinkedIn é uma das plataformas de interesse, sem presumir acesso a APIs privadas ou permissões especiais.
 
 ## Estado do projeto
 

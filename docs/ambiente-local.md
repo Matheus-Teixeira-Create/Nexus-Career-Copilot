@@ -78,6 +78,7 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; `none` exige cookie seguro. Use `lax` localmente.
 - `LOG_LEVEL` aceita `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL` e usa `INFO` por padrão. `JWT_ISSUER` e `JWT_AUDIENCE` têm padrões do projeto; `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` precisam ser inteiros positivos e usam 15 e 14 como padrões.
 - `AI_PROVIDER`, `AI_API_KEY` e `LINKEDIN_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
+- O cadastro exige confirmação do endereço antes do primeiro login. Sem SMTP no desenvolvimento local, o link de uso único (24 horas) aparece no terminal da API; com SMTP, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` e `APP_PUBLIC_URL` no `.env` e reinicie o Uvicorn. Nunca inclua credenciais SMTP em arquivos versionados.
 
 ## Problemas comuns
 
