@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -53,6 +54,9 @@ class UserORM(Base):
     )
     application_drafts: Mapped[list["ApplicationDraftORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
+    )
+    applications: Mapped[list["ApplicationORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -368,6 +372,9 @@ class JobVacancyORM(Base):
     application_drafts: Mapped[list["ApplicationDraftORM"]] = relationship(
         back_populates="vacancy", passive_deletes="all"
     )
+    applications: Mapped[list["ApplicationORM"]] = relationship(
+        back_populates="vacancy", passive_deletes="all"
+    )
 
 
 class JobRequirementORM(Base):
@@ -478,3 +485,103 @@ class ApplicationDraftPendingORM(Base):
     resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
 
     draft: Mapped[ApplicationDraftORM] = relationship(back_populates="pending")
+
+
+class ApplicationORM(Base):
+    """Registro pessoal de candidatura; não realiza envio a plataformas."""
+
+    __tablename__ = "applications"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('preparing', 'ready_to_submit', 'submitted', 'under_review', "
+            "'interview', 'rejected', 'cancelled', 'submission_error')",
+            name="ck_applications_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_applications_version_positive"),
+        CheckConstraint(
+            "status != 'submitted' OR applied_at IS NOT NULL",
+            name="ck_applications_submitted_has_applied_at",
+        ),
+        Index("ix_applications_user_created", "user_id", "created_at"),
+        Index(
+            "uq_applications_active_user_vacancy",
+            "user_id",
+            "vacancy_id",
+            unique=True,
+            postgresql_where=text("status NOT IN ('rejected', 'cancelled')"),
+            sqlite_where=text("status NOT IN ('rejected', 'cancelled')"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    vacancy_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="RESTRICT"), nullable=False
+    )
+    draft_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("application_drafts.id", ondelete="SET NULL")
+    )
+    vacancy_title: Mapped[str] = mapped_column(String(200), nullable=False)
+    company_name: Mapped[str | None] = mapped_column(String(200))
+    platform: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="preparing")
+    applied_at: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[str | None] = mapped_column(String(2000))
+    version: Mapped[int] = mapped_column(nullable=False, default=1, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    user: Mapped[UserORM] = relationship(back_populates="applications")
+    vacancy: Mapped[JobVacancyORM] = relationship(back_populates="applications")
+    draft: Mapped[ApplicationDraftORM | None] = relationship()
+    snapshot: Mapped[list["ApplicationSnapshotORM"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="ApplicationSnapshotORM.position",
+    )
+    history: Mapped[list["ApplicationHistoryORM"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="ApplicationHistoryORM.occurred_at",
+    )
+    __mapper_args__ = {"version_id_col": version}
+
+
+class ApplicationSnapshotORM(Base):
+    """Cópia criada uma vez junto à candidatura, sem operações de edição."""
+
+    __tablename__ = "application_snapshots"
+    __table_args__ = (Index("ix_application_snapshots_application", "application_id"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    item_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    position: Mapped[int] = mapped_column(nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    application: Mapped[ApplicationORM] = relationship(back_populates="snapshot")
+
+
+class ApplicationHistoryORM(Base):
+    """Evento append-only produzido pelos serviços da aplicação."""
+
+    __tablename__ = "application_history"
+    __table_args__ = (
+        CheckConstraint("origin = 'user'", name="ck_application_history_origin_user"),
+        Index("ix_application_history_application_time", "application_id", "occurred_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    event_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    previous_status: Mapped[str | None] = mapped_column(String(30))
+    new_status: Mapped[str | None] = mapped_column(String(30))
+    changed_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    origin: Mapped[str] = mapped_column(String(20), nullable=False, default="user", server_default="user")
+    application: Mapped[ApplicationORM] = relationship(back_populates="history")

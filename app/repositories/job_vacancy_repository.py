@@ -16,7 +16,7 @@ class AmbiguousVacancyIdentityError(ValueError):
 
 
 class VacancyHasApplicationDraftsError(ValueError):
-    """A exclusão foi bloqueada porque a vaga é referenciada por rascunhos."""
+    """A exclusão foi bloqueada por rascunho ou candidatura vinculada."""
 
 
 class JobVacancyRepository:
@@ -81,15 +81,15 @@ class JobVacancyRepository:
             message = str(original or "").casefold()
             sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
             constraint = str(getattr(getattr(original, "diag", None), "constraint_name", "")).casefold()
-            is_draft_restriction = (
+            is_restricted_reference = (
                 "foreign key constraint failed" in message
-                or (sqlstate == "23503" and "application_drafts" in constraint)
+                or (sqlstate == "23503" and any(name in constraint for name in ("application_drafts", "applications")))
             )
-            if not is_draft_restriction:
+            if not is_restricted_reference:
                 raise
             session.rollback()
             raise VacancyHasApplicationDraftsError(
-                "A vaga não pode ser excluída enquanto houver rascunhos de candidatura vinculados."
+                "A vaga não pode ser excluída enquanto houver rascunhos de candidatura ou candidaturas vinculados."
             ) from None
         return True
 
