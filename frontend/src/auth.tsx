@@ -68,7 +68,7 @@ export function AuthPage() {
   }
 
   return <main className="auth-screen">
-    <div className="auth-art" aria-hidden="true"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><span>NEXUS CAREER COPILOT</span></div>
+    <div className="auth-art" aria-hidden="true"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><span>ORBIT / 01</span></div>
     <section className="auth-card panel">
       <p className="eyebrow">PAINEL DE CARREIRA</p>
       <h1>{mode === 'login' ? 'Seu próximo passo começa aqui.' : 'Crie seu espaço de trabalho.'}</h1>

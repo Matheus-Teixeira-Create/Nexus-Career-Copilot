@@ -135,7 +135,7 @@ def create_app(
                 engine.dispose()
 
     application = SafeFastAPI(
-        title="Nexus Career Copilot",
+        title="LinkedIn AI Agent",
         description="API de autenticação e gerenciamento de usuários.",
         lifespan=lifespan,
     )
