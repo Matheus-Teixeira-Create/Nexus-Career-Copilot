@@ -71,7 +71,7 @@ export function AuthPage() {
   return <main className="auth-screen">
     <div className="auth-art">
       <div className="planet-scene"><PlanetCanvas /></div>
-      <div className="auth-brand"><span>NEXUS CAREER COPILOT</span><small>CAREER INTELLIGENCE · 01</small></div>
+      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Career Intelligence · 01</small></div>
     </div>
     <section className="auth-card panel">
       <p className="eyebrow">PAINEL DE CARREIRA</p>
@@ -116,7 +116,7 @@ export function VerifyEmailPage() {
   return <main className="auth-screen">
     <div className="auth-art">
       <div className="planet-scene"><PlanetCanvas /></div>
-      <div className="auth-brand"><span>NEXUS CAREER COPILOT</span><small>CAREER INTELLIGENCE · 01</small></div>
+      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Career Intelligence · 01</small></div>
     </div>
     <section className="auth-card panel">
       <p className="eyebrow">CONFIRMAÇÃO DE E-MAIL</p>
