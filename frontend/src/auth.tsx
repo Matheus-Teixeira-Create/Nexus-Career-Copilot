@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type F
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, endpoints, setUnauthorizedHandler } from './api';
 import type { User } from './domain';
-import { PlanetCanvas } from './PlanetCanvas';
 
 type AuthValue = { user: User | null; ready: boolean; signIn: (user: User) => void; signOut: () => Promise<void> };
 const AuthContext = createContext<AuthValue | null>(null);
@@ -70,8 +69,7 @@ export function AuthPage() {
 
   return <main className="auth-screen">
     <div className="auth-art">
-      <div className="planet-scene"><PlanetCanvas /></div>
-      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Career Intelligence · 01</small></div>
+      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Planeje sua carreira. Avance com confiança.</small></div>
     </div>
     <section className="auth-card panel">
       <p className="eyebrow">PAINEL DE CARREIRA</p>
@@ -115,8 +113,7 @@ export function VerifyEmailPage() {
 
   return <main className="auth-screen">
     <div className="auth-art">
-      <div className="planet-scene"><PlanetCanvas /></div>
-      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Career Intelligence · 01</small></div>
+      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Planeje sua carreira. Avance com confiança.</small></div>
     </div>
     <section className="auth-card panel">
       <p className="eyebrow">CONFIRMAÇÃO DE E-MAIL</p>

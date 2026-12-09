@@ -22,6 +22,9 @@ def _production_settings(jwt_secret: str | None) -> Settings:
         jwt_secret_key=jwt_secret,
         database_url="postgresql+psycopg://user:password@localhost/app",
         auth_cookie_secure=True,
+        app_public_url="https://app.example.invalid",
+        smtp_host="smtp.example.invalid",
+        smtp_from_email="noreply@example.invalid",
     )
 
 
@@ -139,6 +142,9 @@ def test_app_rejects_invalid_or_insecure_production_settings() -> None:
                 jwt_secret_key=secrets.token_urlsafe(48),
                 database_url="sqlite+pysqlite:///:memory:",
                 auth_cookie_secure=False,
+                app_public_url="https://app.example.invalid",
+                smtp_host="smtp.example.invalid",
+                smtp_from_email="noreply@example.invalid",
             )
         )
     with pytest.raises(SettingsError, match="JWT_SECRET_KEY"):
@@ -147,6 +153,9 @@ def test_app_rejects_invalid_or_insecure_production_settings() -> None:
                 app_env="production",
                 database_url="sqlite+pysqlite:///:memory:",
                 auth_cookie_secure=True,
+                app_public_url="https://app.example.invalid",
+                smtp_host="smtp.example.invalid",
+                smtp_from_email="noreply@example.invalid",
             )
         )
     with pytest.raises(SettingsError, match="DATABASE_URL"):
@@ -155,6 +164,9 @@ def test_app_rejects_invalid_or_insecure_production_settings() -> None:
                 app_env="production",
                 jwt_secret_key=secrets.token_urlsafe(48),
                 auth_cookie_secure=True,
+                app_public_url="https://app.example.invalid",
+                smtp_host="smtp.example.invalid",
+                smtp_from_email="noreply@example.invalid",
             )
         )
 
@@ -180,6 +192,9 @@ def test_valid_production_settings_still_cannot_start_without_a_concrete_shared_
             "AUTH_COOKIE_SECURE": "true",
             "JWT_SECRET_KEY": secrets.token_urlsafe(48),
             "DATABASE_URL": "postgresql+psycopg://user:password@localhost/app",
+            "APP_PUBLIC_URL": "https://app.example.invalid",
+            "SMTP_HOST": "smtp.example.invalid",
+            "SMTP_FROM_EMAIL": "noreply@example.invalid",
         }
     )
     settings.validate_authentication()
@@ -223,6 +238,9 @@ def test_production_rejects_missing_memory_and_fake_declared_shared_rate_limit_s
         jwt_secret_key=secrets.token_urlsafe(48),
         database_url="postgresql+psycopg://user:password@localhost/app",
         auth_cookie_secure=True,
+        app_public_url="https://app.example.invalid",
+        smtp_host="smtp.example.invalid",
+        smtp_from_email="noreply@example.invalid",
     )
     with pytest.raises(SettingsError, match="armazenamento compartilhado.*concreto e validado"):
         create_app(settings)
@@ -259,6 +277,9 @@ def test_database_url_is_validated_without_echoing_credentials() -> None:
                 jwt_secret_key=secrets.token_urlsafe(48),
                 database_url="sqlite+pysqlite:///:memory:",
                 auth_cookie_secure=True,
+                app_public_url="https://app.example.invalid",
+                smtp_host="smtp.example.invalid",
+                smtp_from_email="noreply@example.invalid",
             ),
             rate_limit_store=object(),
         )

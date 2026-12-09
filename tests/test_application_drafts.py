@@ -188,6 +188,7 @@ def draft_client(database_engine):
 
 def _login(client: TestClient, email: str) -> dict[str, str]:
     assert client.post("/auth/register", json={"email": email, "password": "uma-senha-forte-123"}).status_code == 202
+    client.confirm_registered_email(email)
     assert client.post("/auth/login", json={"email": email, "password": "uma-senha-forte-123"}).status_code == 200
     return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
 

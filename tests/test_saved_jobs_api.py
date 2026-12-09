@@ -44,6 +44,7 @@ def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
         json={"email": email, "password": "uma-senha-forte-123"},
     )
     assert registered.status_code == 202
+    client.confirm_registered_email(email)
     logged_in = client.post(
         "/auth/login",
         json={"email": email, "password": "uma-senha-forte-123"},
