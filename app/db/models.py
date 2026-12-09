@@ -40,6 +40,7 @@ class UserORM(Base):
     email_normalized: Mapped[str | None] = mapped_column(String(320))
     password_hash: Mapped[str | None] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
     search_criteria: Mapped["SearchCriteriaORM | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True, uselist=False
     )
@@ -61,6 +62,25 @@ class UserORM(Base):
     agent_activities: Mapped[list["AgentActivityORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+
+
+class EmailVerificationTokenORM(Base):
+    """Token de uso único para confirmar o endereço de e-mail da conta."""
+
+    __tablename__ = "email_verification_tokens"
+    __table_args__ = (
+        Index("uq_email_verification_token_hash", "token_hash", unique=True),
+        Index("ix_email_verification_tokens_user_id", "user_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 Index("uq_users_email_normalized", UserORM.email_normalized, unique=True)

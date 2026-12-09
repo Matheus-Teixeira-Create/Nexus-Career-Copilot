@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, endpoints, setUnauthorizedHandler } from './api';
 import type { User } from './domain';
 
@@ -57,7 +57,7 @@ export function AuthPage() {
     try {
       if (mode === 'register') {
         const result = await endpoints.register(email, password);
-        setNotice(result.message || 'Solicitação processada. Entre com sua conta.');
+        setNotice(result.message);
         setMode('login'); setPassword('');
       } else {
         signIn(await endpoints.login(email, password));
@@ -68,7 +68,9 @@ export function AuthPage() {
   }
 
   return <main className="auth-screen">
-    <div className="auth-art" aria-hidden="true"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><span>Nexus Career Copilot</span></div>
+    <div className="auth-art">
+      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Planeje sua carreira. Avance com confiança.</small></div>
+    </div>
     <section className="auth-card panel">
       <p className="eyebrow">PAINEL DE CARREIRA</p>
       <h1>{mode === 'login' ? 'Seu próximo passo começa aqui.' : 'Crie seu espaço de trabalho.'}</h1>
@@ -82,9 +84,42 @@ export function AuthPage() {
         <button className="button button-primary" disabled={busy}>{busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Solicitar cadastro'}</button>
       </form>
       <button className="text-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); }}>
-        {mode === 'login' ? 'Ainda não tem conta? Solicite cadastro' : 'Já tem conta? Voltar ao login'}
+        {mode === 'login' ? 'Ainda não tem conta? Crie uma conta.' : 'Já tem conta? Voltar ao login'}
       </button>
       <p className="tiny muted">Sessões protegidas por cookies seguros e validação CSRF.</p>
+    </section>
+  </main>;
+}
+
+export function VerifyEmailPage() {
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get('token');
+  const [state, setState] = useState<'loading' | 'success' | 'error'>(token ? 'loading' : 'error');
+  const [message, setMessage] = useState(token ? 'Confirmando seu endereço de e-mail…' : 'O link de confirmação está incompleto.');
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    endpoints.verifyEmail(token).then((result) => {
+      if (active) { setState('success'); setMessage(result.message); }
+    }).catch((cause: unknown) => {
+      if (active) {
+        setState('error');
+        setMessage(cause instanceof ApiError ? cause.message : 'Não foi possível confirmar o e-mail. Tente novamente.');
+      }
+    });
+    return () => { active = false; };
+  }, [token]);
+
+  return <main className="auth-screen">
+    <div className="auth-art">
+      <div className="auth-brand"><span>Nexus Career Copilot</span><small>Planeje sua carreira. Avance com confiança.</small></div>
+    </div>
+    <section className="auth-card panel">
+      <p className="eyebrow">CONFIRMAÇÃO DE E-MAIL</p>
+      <h1>{state === 'success' ? 'Endereço confirmado.' : state === 'loading' ? 'Só um instante…' : 'Não foi possível confirmar.'}</h1>
+      <p className={state === 'error' ? 'error' : 'muted'} role="status">{message}</p>
+      {state !== 'loading' && <Link className="button button-primary" to="/login">Ir para o login</Link>}
     </section>
   </main>;
 }

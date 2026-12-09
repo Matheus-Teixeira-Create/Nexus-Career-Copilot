@@ -11,16 +11,19 @@ from app.api.dependencies import (
     get_current_principal,
     get_settings,
 )
-from app.schemas.auth import GenericMessageResponse, LoginRequest, RegisterRequest, UserResponse
+from app.schemas.auth import EmailVerificationRequest, GenericMessageResponse, LoginRequest, RegisterRequest, UserResponse
 from app.services.authentication_service import (
     AuthenticatedPrincipal,
     AuthenticationInputError,
     AuthenticationService,
     CsrfValidationError,
+    EmailNotVerifiedError,
     InvalidCredentialsError,
+    InvalidEmailVerificationTokenError,
     InvalidRefreshTokenError,
 )
 from config.settings import Settings, SettingsError
+from app.services.email_delivery import send_verification_email
 
 
 router = APIRouter(prefix="/auth", tags=["autenticação"])
@@ -100,14 +103,40 @@ def register(
     request: Request,
     payload: RegisterRequest,
     service: AuthenticationService = Depends(get_authentication_service),
+    settings: Settings = Depends(get_settings),
 ) -> GenericMessageResponse:
     _enforce_rate_limit(request, "register", str(payload.email))
     try:
-        # A resposta é igual para e-mail novo e já cadastrado, reduzindo enumeração.
         service.register(payload.email, payload.password.get_secret_value())
+        token = service.issue_email_verification_token(payload.email)
+        if token:
+            try:
+                send_verification_email(settings, str(payload.email), token)
+            except Exception as error:
+                _logger.warning("Falha ao enviar confirmação de e-mail (%s).", type(error).__name__)
     except AuthenticationInputError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
-    return GenericMessageResponse(message="Solicitação de cadastro processada.")
+    message = (
+        "Sua conta foi criada com sucesso. O link de confirmação foi registrado no terminal local da API."
+        if not settings.smtp_host
+        else "Sua conta foi criada com sucesso. Confira seu e-mail para confirmar o endereço."
+    )
+    return GenericMessageResponse(message=message)
+
+
+@router.post("/verify-email", response_model=GenericMessageResponse)
+def verify_email(
+    payload: EmailVerificationRequest,
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> GenericMessageResponse:
+    try:
+        service.verify_email(payload.token)
+    except InvalidEmailVerificationTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Link de confirmação inválido ou expirado.",
+        ) from None
+    return GenericMessageResponse(message="E-mail confirmado. Agora você pode entrar.")
 
 
 @router.post("/login", response_model=UserResponse)
@@ -125,6 +154,11 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="E-mail ou senha inválidos.",
+        ) from None
+    except EmailNotVerifiedError:
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+            detail="Confirme seu e-mail antes de entrar.",
         ) from None
     except SettingsError:
         raise HTTPException(

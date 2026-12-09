@@ -30,6 +30,8 @@ function headersFor(method: string, body: unknown): Headers {
 
 function messageFor(status: number, path?: string): string {
   if (status === 401) return path === '/auth/login' ? 'E-mail ou senha inválidos.' : 'Sua sessão expirou. Entre novamente.';
+  if (status === 400 && path === '/auth/verify-email') return 'Este link de confirmação é inválido ou expirou. Solicite um novo cadastro.';
+  if (status === 428 && path === '/auth/login') return 'Confirme seu e-mail antes de entrar.';
   if (status === 403) return 'A validação de segurança falhou. Atualize a página e tente novamente.';
   if (status === 404) return 'Este registro não foi encontrado.';
   if (status === 409 && path === '/me/applications') return 'Já existe uma candidatura ativa para esta vaga ou ela foi alterada. Atualize a lista e tente novamente.';
@@ -84,6 +86,7 @@ export const endpoints = {
   user: () => api<User>('/auth/me'),
   login: (email: string, password: string) => api<User>('/auth/login', { method: 'POST', body: { email, password } }),
   register: (email: string, password: string) => api<{ message: string }>('/auth/register', { method: 'POST', body: { email, password } }),
+  verifyEmail: (token: string) => api<{ message: string }>('/auth/verify-email', { method: 'POST', body: { token } }),
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
   status: () => api<AgentStatus>('/me/agent/status'),
   activities: (query = '') => api<{ items: AgentActivity[]; offset: number; limit: number }>(`/me/agent/activities${query}`),

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { AuthPage, AuthProvider, useAuth } from './auth';
+import { AuthPage, AuthProvider, useAuth, VerifyEmailPage } from './auth';
 import { ActivitiesPage, ApplicationDetailPage, ApplicationsPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, ProfilePage, VacancyDetailPage } from './pages';
 import { usePrefersReducedMotion } from './ui';
 
@@ -71,8 +71,53 @@ function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [light, setLight] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
+  const [avatarPhoto, setAvatarPhoto] = useState<string | null>(null);
+  const [avatarFeedback, setAvatarFeedback] = useState('');
+  const avatarInput = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const reduceMotion = usePrefersReducedMotion();
+  const avatarStorageKey = user ? `linkedin-ai-agent:avatar:${user.id}` : null;
+
+  useEffect(() => {
+    try {
+      setAvatarPhoto(avatarStorageKey ? window.localStorage.getItem(avatarStorageKey) : null);
+    } catch {
+      setAvatarPhoto(null);
+    }
+    setAvatarFeedback('');
+  }, [avatarStorageKey]);
+
+  async function updateAvatar(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAvatarFeedback('Escolha um arquivo de imagem.');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setAvatarFeedback('A imagem precisa ter até 8 MB.');
+      return;
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Canvas indisponível');
+      const cropSize = Math.min(bitmap.width, bitmap.height);
+      context.drawImage(bitmap, (bitmap.width - cropSize) / 2, (bitmap.height - cropSize) / 2, cropSize, cropSize, 0, 0, 256, 256);
+      bitmap.close();
+      const photo = canvas.toDataURL('image/jpeg', 0.84);
+      if (!avatarStorageKey) return;
+      window.localStorage.setItem(avatarStorageKey, photo);
+      setAvatarPhoto(photo);
+      setAvatarFeedback('Foto de perfil atualizada.');
+    } catch {
+      setAvatarFeedback('Não foi possível carregar essa imagem. Tente outro arquivo.');
+    }
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = light ? 'light' : 'dark';
@@ -94,7 +139,10 @@ function Shell() {
       <Link to="/" className="brand"><span className="brand-symbol">◉</span><span>Nexus<small>Career Copilot</small></span></Link>
       <div className="nav-caption">ESPAÇO DE TRABALHO</div>
       <nav aria-label="Navegação principal" className="side-links">{navItems.map((item) => <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}><span aria-hidden="true">{item.icon}</span>{item.label}{item.to === '/atividades' && <i className="nav-live" aria-label="Atualizações periódicas"/>}</NavLink>)}</nav>
-      <div className="sidebar-bottom"><div className="session-card"><span className="avatar">{user?.email.slice(0, 1).toUpperCase() ?? 'U'}</span><div><strong>{user?.email ?? 'Conta'}</strong><span>Sessão protegida</span></div></div><button className="nav-link theme-toggle" onClick={() => setLight((value) => !value)}><span aria-hidden="true">{light ? '☾' : '☼'}</span>Usar tema {light ? 'escuro' : 'claro'}</button><button className="nav-link logout-link" onClick={() => void signOut()}><span aria-hidden="true">↪</span>Sair da conta</button></div>
+      <div className="sidebar-bottom"><div className="session-card"><label className="avatar-upload" title="Adicionar ou alterar foto de perfil">
+        <input ref={avatarInput} className="visually-hidden" type="file" accept="image/*" aria-label="Escolher foto de perfil" onChange={(event) => void updateAvatar(event)} />
+        {avatarPhoto ? <img className="avatar-photo" src={avatarPhoto} alt="" /> : <span className="avatar-initial">{user?.email.slice(0, 1).toUpperCase() ?? 'U'}</span>}
+      </label><div className="session-info"><div className="session-details"><strong title={user?.email}>{user?.email ?? 'Conta'}</strong><span>Sessão protegida</span></div>{avatarFeedback && <span className="avatar-feedback" role="status">{avatarFeedback}</span>}</div></div><button className="nav-link theme-toggle" onClick={() => setLight((value) => !value)}><span aria-hidden="true">{light ? '☾' : '☼'}</span>Usar tema {light ? 'escuro' : 'claro'}</button><button className="nav-link logout-link" onClick={() => void signOut()}><span aria-hidden="true">↪</span>Sair da conta</button></div>
     </aside>
     {mobileNav && <button className="mobile-scrim" aria-label="Fechar menu" onClick={() => setMobileNav(false)}/>}
     <main id="main-content" className="main-area"><header className="topbar"><div><span className="topbar-path">Nexus <span>/</span> {navItems.find((item) => item.to === location.pathname)?.label ?? (location.pathname.startsWith('/vagas/') ? 'Detalhe da vaga' : location.pathname.startsWith('/candidaturas/') ? 'Detalhe da candidatura' : 'Workspace')}</span></div><div className="topbar-right"><span className="status-indicator"><i/> API · MESMA ORIGEM</span><button className="palette-trigger" onClick={() => setPaletteOpen(true)} aria-label="Abrir paleta de comandos"><span>⌕</span>Ir para… <kbd>Ctrl K</kbd></button></div></header>
@@ -107,6 +155,7 @@ function Shell() {
 function AppRoutes() {
   return <BrowserRouter><AuthProvider><Routes>
     <Route path="/login" element={<AuthPage/>}/>
+    <Route path="/verificar-email" element={<VerifyEmailPage/>}/>
     <Route element={<Protected/>}><Route element={<Shell/>}>
       <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/>
     </Route></Route>

@@ -46,6 +46,7 @@ def _register(client: TestClient, email: str = "ana@example.com") -> None:
         json={"email": email, "password": "uma-senha-forte-123"},
     )
     assert response.status_code == 202
+    client.confirm_registered_email(email)
 
 
 def _login(client: TestClient, email: str = "ana@example.com"):
@@ -61,7 +62,9 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         json={"email": " Ana@Example.com ", "password": "uma-senha-forte-123"},
     )
     assert response.status_code == 202
-    assert response.json() == {"message": "Solicitação de cadastro processada."}
+    assert response.json() == {
+        "message": "Sua conta foi criada com sucesso. O link de confirmação foi registrado no terminal local da API."
+    }
     assert "password" not in response.text
     assert "password_hash" not in response.text
 
@@ -82,7 +85,9 @@ def test_duplicate_registration_has_generic_response_and_database_uniqueness(aut
         json={"email": "ANA@example.com", "password": "uma-senha-forte-123"},
     )
     assert first.status_code == 202
-    assert first.json() == {"message": "Solicitação de cadastro processada."}
+    assert first.json() == {
+        "message": "Sua conta foi criada com sucesso. O link de confirmação foi registrado no terminal local da API."
+    }
     with create_session_factory(database_engine)() as session:
         assert len(session.scalars(select(UserORM)).all()) == 1
 
@@ -97,6 +102,24 @@ def test_duplicate_registration_has_generic_response_and_database_uniqueness(aut
 def test_registration_validates_email_and_password(auth_client, payload) -> None:
     response = auth_client.post("/auth/register", json=payload)
     assert response.status_code == 422
+
+
+def test_email_confirmation_is_required_and_real_route_enables_login(auth_client) -> None:
+    email = "confirmacao@example.com"
+    password = "uma-senha-forte-123"
+    registered = auth_client.post(
+        "/auth/register", json={"email": email, "password": password}
+    )
+    assert registered.status_code == 202
+    assert auth_client.post(
+        "/auth/login", json={"email": email, "password": password}
+    ).status_code == 428
+
+    auth_client.confirm_registered_email(email)
+
+    assert auth_client.post(
+        "/auth/login", json={"email": email, "password": password}
+    ).status_code == 200
 
 
 @pytest.mark.parametrize("email,password", [("ana@example.com", "senha-errada-123"), ("naoexiste@example.com", "senha-errada-123")])

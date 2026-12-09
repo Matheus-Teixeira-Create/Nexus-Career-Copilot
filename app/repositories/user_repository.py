@@ -17,12 +17,21 @@ class UserRepository:
     def get_by_id(self, session: Session, user_id: UUID) -> UserORM | None:
         return session.get(UserORM, user_id)
 
-    def create(self, session: Session, email: str, email_normalized: str, password_hash: str) -> UserORM:
+    def create(
+        self,
+        session: Session,
+        email: str,
+        email_normalized: str,
+        password_hash: str,
+        *,
+        email_verified: bool = True,
+    ) -> UserORM:
         user = UserORM(
             email=email,
             email_normalized=email_normalized,
             password_hash=password_hash,
             is_active=True,
+            email_verified=email_verified,
         )
         session.add(user)
         session.flush()

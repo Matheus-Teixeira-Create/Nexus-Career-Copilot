@@ -124,6 +124,7 @@ def _credentials(client: TestClient, email: str) -> dict[str, str]:
     client.cookies.clear()
     password = "senha-forte-para-teste-123"
     assert client.post("/auth/register", json={"email": email, "password": password}).status_code == 202
+    client.confirm_registered_email(email)
     assert client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
     return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
 
