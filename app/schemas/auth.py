@@ -23,17 +23,11 @@ class _AuthInput(BaseModel):
 
 
 class RegisterRequest(_AuthInput):
-    password: SecretStr = Field(min_length=12, max_length=1024)
+    password: SecretStr = Field(min_length=6, max_length=1024)
 
 
 class LoginRequest(_AuthInput):
     password: SecretStr = Field(min_length=1, max_length=1024)
-
-
-class EmailVerificationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    token: str = Field(min_length=32, max_length=256)
 
 
 class UserResponse(BaseModel):

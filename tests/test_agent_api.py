@@ -53,7 +53,6 @@ def _login(client: TestClient, email: str) -> dict[str, str]:
     client.cookies.clear()
     password = "senha-forte-do-agente-123"
     assert client.post("/auth/register", json={"email": email, "password": password}).status_code == 202
-    client.confirm_registered_email(email)
     assert client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
     return {key: client.cookies.get(key) for key in ("access_token", "refresh_token", "csrf_token")}
 
