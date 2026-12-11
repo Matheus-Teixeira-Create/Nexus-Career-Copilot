@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuthSessionORM, EmailVerificationTokenORM, UserORM
+from app.db.models import AuthSessionORM, UserORM
 from app.repositories.auth_session_repository import AuthSessionRepository
 from app.repositories.user_repository import UserRepository
 from app.security.passwords import PasswordManager, get_password_manager
@@ -28,14 +28,6 @@ class AuthenticationInputError(ValueError):
 
 class InvalidCredentialsError(ValueError):
     """Mensagem deliberadamente genérica para falhas de login."""
-
-
-class EmailNotVerifiedError(ValueError):
-    """Indica credenciais válidas para uma conta que ainda não foi confirmada."""
-
-
-class InvalidEmailVerificationTokenError(ValueError):
-    """Indica token de confirmação inválido, usado ou expirado."""
 
 
 class InvalidRefreshTokenError(ValueError):
@@ -119,53 +111,12 @@ class AuthenticationService:
                     normalized_email,
                     normalized_email,
                     password_hash,
-                    email_verified=False,
+                    email_verified=True,
                 )
         except IntegrityError:
             # A constraint única também resolve a corrida entre cadastros simultâneos.
             return False
         return True
-
-    def issue_email_verification_token(self, email: str) -> str | None:
-        normalized_email = self.normalize_email(email)
-        user = self.users.get_by_normalized_email(self.session, normalized_email)
-        if user is None or user.email_verified:
-            return None
-        now = datetime.now(UTC)
-        raw_token = secrets.token_urlsafe(32)
-        with _write_transaction(self.session):
-            previous = self.session.scalars(
-                select(EmailVerificationTokenORM).where(
-                    EmailVerificationTokenORM.user_id == user.id,
-                    EmailVerificationTokenORM.used_at.is_(None),
-                )
-            )
-            for token in previous:
-                token.used_at = now
-            self.session.add(
-                EmailVerificationTokenORM(
-                    user_id=user.id,
-                    token_hash=_token_hash(raw_token),
-                    expires_at=now + timedelta(hours=24),
-                )
-            )
-        return raw_token
-
-    def verify_email(self, raw_token: str) -> None:
-        now = datetime.now(UTC)
-        with _write_transaction(self.session):
-            token = self.session.scalar(
-                select(EmailVerificationTokenORM)
-                .where(EmailVerificationTokenORM.token_hash == _token_hash(raw_token))
-                .with_for_update()
-            )
-            if token is None or token.used_at is not None or _utc(token.expires_at) <= now:
-                raise InvalidEmailVerificationTokenError("Link inválido ou expirado.")
-            user = self.users.get_by_id(self.session, token.user_id)
-            if user is None:
-                raise InvalidEmailVerificationTokenError("Link inválido ou expirado.")
-            user.email_verified = True
-            token.used_at = now
 
     def login(self, email: str, password: str) -> SessionCredentials:
         normalized_email = self.normalize_email(email)
@@ -177,8 +128,6 @@ class AuthenticationService:
             password_valid = self.passwords.verify(password, encoded_hash)
             if user is None or not user.is_active or not password_valid:
                 raise InvalidCredentialsError("E-mail ou senha inválidos.")
-            if not user.email_verified:
-                raise EmailNotVerifiedError("Confirme seu e-mail antes de entrar.")
 
             if user.password_hash and self.passwords.needs_rehash(user.password_hash):
                 self.users.update_password_hash(user, self.passwords.hash(password))
@@ -339,8 +288,8 @@ class AuthenticationService:
 
     @staticmethod
     def _validate_new_password(password: str) -> None:
-        if not isinstance(password, str) or not 12 <= len(password) <= 1024:
-            raise AuthenticationInputError("A senha deve ter entre 12 e 1024 caracteres.")
+        if not isinstance(password, str) or not 6 <= len(password) <= 1024:
+            raise AuthenticationInputError("A senha deve ter entre 6 e 1024 caracteres.")
 
     @staticmethod
     def _csrf_values_match(cookie: str | None, header: str | None) -> bool:

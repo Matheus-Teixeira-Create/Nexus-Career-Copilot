@@ -117,12 +117,6 @@ class Settings:
     refresh_token_ttl_days: int = 14
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = "lax"
-    app_public_url: str = "http://127.0.0.1:5173"
-    smtp_host: str | None = None
-    smtp_port: int = 587
-    smtp_username: str | None = None
-    smtp_password: str | None = field(default=None, repr=False)
-    smtp_from_email: str | None = None
 
     def __post_init__(self) -> None:
         """Exige ambiente explícito também em Settings construído diretamente."""
@@ -170,8 +164,6 @@ class Settings:
                 raise SettingsError(f"{name} deve ser um número inteiro positivo.")
             return value
 
-        smtp_port = positive_integer("SMTP_PORT", 587)
-
         raw_cookie_secure = optional_value("AUTH_COOKIE_SECURE")
         if app_env == "production" and raw_cookie_secure is None:
             raise SettingsError("AUTH_COOKIE_SECURE=true deve ser configurado em produção.")
@@ -205,12 +197,6 @@ class Settings:
             refresh_token_ttl_days=positive_integer("REFRESH_TOKEN_TTL_DAYS", 14),
             auth_cookie_secure=cookie_secure,
             auth_cookie_samesite=same_site,
-            app_public_url=optional_value("APP_PUBLIC_URL") or "http://127.0.0.1:5173",
-            smtp_host=optional_value("SMTP_HOST"),
-            smtp_port=smtp_port,
-            smtp_username=optional_value("SMTP_USERNAME"),
-            smtp_password=optional_value("SMTP_PASSWORD"),
-            smtp_from_email=optional_value("SMTP_FROM_EMAIL"),
         )
 
     def validate_authentication(self) -> None:
@@ -227,14 +213,6 @@ class Settings:
             raise SettingsError("JWT_ISSUER e JWT_AUDIENCE não podem ficar vazios.")
         if self.app_env.casefold() == "production" and not self.auth_cookie_secure:
             raise SettingsError("AUTH_COOKIE_SECURE deve estar habilitado em produção.")
-        if self.app_env.casefold() in {"staging", "production"} and not all(
-            (self.smtp_host, self.smtp_from_email)
-        ):
-            raise SettingsError("SMTP_HOST e SMTP_FROM_EMAIL devem ser configurados para verificação por e-mail.")
-        if bool(self.smtp_username) != bool(self.smtp_password):
-            raise SettingsError("SMTP_USERNAME e SMTP_PASSWORD devem ser configurados juntos.")
-        if self.app_env.casefold() in {"staging", "production"} and not self.app_public_url.startswith("https://"):
-            raise SettingsError("APP_PUBLIC_URL deve usar HTTPS para links de confirmação.")
 
     def validate_database(self, *, production: bool = False) -> None:
         """Valida a URL do banco sem incluí-la em mensagens de erro."""

@@ -46,7 +46,6 @@ def _register(client: TestClient, email: str = "ana@example.com") -> None:
         json={"email": email, "password": "uma-senha-forte-123"},
     )
     assert response.status_code == 202
-    client.confirm_registered_email(email)
 
 
 def _login(client: TestClient, email: str = "ana@example.com"):
@@ -62,9 +61,7 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         json={"email": " Ana@Example.com ", "password": "uma-senha-forte-123"},
     )
     assert response.status_code == 202
-    assert response.json() == {
-        "message": "Sua conta foi criada com sucesso. O link de confirmação foi registrado no terminal local da API."
-    }
+    assert response.json()["message"] == "Cadastro processado. Tente entrar com seu e-mail e senha."
     assert "password" not in response.text
     assert "password_hash" not in response.text
 
@@ -76,18 +73,17 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         assert user.password_hash is not None
         assert user.password_hash != "uma-senha-forte-123"
         assert user.password_hash.startswith("$argon2id$")
+        assert user.email_verified is True
 
 
-def test_duplicate_registration_has_generic_response_and_database_uniqueness(auth_client, database_engine) -> None:
+def test_duplicate_registration_reports_conflict_and_database_uniqueness(auth_client, database_engine) -> None:
     _register(auth_client)
     first = auth_client.post(
         "/auth/register",
         json={"email": "ANA@example.com", "password": "uma-senha-forte-123"},
     )
-    assert first.status_code == 202
-    assert first.json() == {
-        "message": "Sua conta foi criada com sucesso. O link de confirmação foi registrado no terminal local da API."
-    }
+    assert first.status_code == 409
+    assert first.json()["detail"] == "J\u00e1 existe uma conta com esse e-mail. Entre com sua senha ou recupere o acesso."
     with create_session_factory(database_engine)() as session:
         assert len(session.scalars(select(UserORM)).all()) == 1
 
@@ -104,22 +100,21 @@ def test_registration_validates_email_and_password(auth_client, payload) -> None
     assert response.status_code == 422
 
 
-def test_email_confirmation_is_required_and_real_route_enables_login(auth_client) -> None:
+def test_email_confirmation_is_not_required_for_registration_and_login(auth_client, database_engine) -> None:
     email = "confirmacao@example.com"
     password = "uma-senha-forte-123"
-    registered = auth_client.post(
-        "/auth/register", json={"email": email, "password": password}
-    )
+    registered = auth_client.post("/auth/register", json={"email": email, "password": password})
     assert registered.status_code == 202
-    assert auth_client.post(
-        "/auth/login", json={"email": email, "password": password}
-    ).status_code == 428
 
-    auth_client.confirm_registered_email(email)
+    # Contas antigas com a flag não verificada também podem entrar.
+    with create_session_factory(database_engine)() as session:
+        user = session.scalar(select(UserORM))
+        assert user is not None
+        user.email_verified = False
+        session.commit()
 
-    assert auth_client.post(
-        "/auth/login", json={"email": email, "password": password}
-    ).status_code == 200
+    assert auth_client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
+    assert auth_client.post("/auth/verify-email", json={"token": "x" * 32}).status_code == 404
 
 
 @pytest.mark.parametrize("email,password", [("ana@example.com", "senha-errada-123"), ("naoexiste@example.com", "senha-errada-123")])

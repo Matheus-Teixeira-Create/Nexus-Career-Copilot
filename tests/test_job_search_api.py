@@ -76,7 +76,6 @@ def _register_login(client: TestClient, email: str) -> dict[str, str]:
     assert client.post(
         "/auth/register", json={"email": email, "password": "uma-senha-forte-123"}
     ).status_code == 202
-    client.confirm_registered_email(email)
     assert client.post(
         "/auth/login", json={"email": email, "password": "uma-senha-forte-123"}
     ).status_code == 200

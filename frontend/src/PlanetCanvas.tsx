@@ -102,8 +102,10 @@ function optimizeStaticScene(source: THREE.Group, canMerge: boolean) {
   return fitModelToCanvas(combined);
 }
 
-export function PlanetCanvas() {
+export function PlanetCanvas({ interactive = true, onReady, className = '' }: { interactive?: boolean; onReady?: () => void; className?: string } = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -120,6 +122,7 @@ export function PlanetCanvas() {
       });
     } catch {
       targetCanvas.classList.add('planet-canvas-fallback');
+      onReadyRef.current?.();
       return () => targetCanvas.classList.remove('planet-canvas-fallback');
     }
 
@@ -180,11 +183,12 @@ export function PlanetCanvas() {
       targetCanvas.classList.remove('planet-canvas-interactive', 'planet-canvas-dragging');
       targetCanvas.classList.add('planet-canvas-fallback');
       renderer.setAnimationLoop(null);
+      onReadyRef.current?.();
     }
 
     function startAnimation() {
       targetCanvas.classList.remove('planet-canvas-fallback');
-      targetCanvas.classList.add('planet-canvas-interactive');
+      targetCanvas.classList.toggle('planet-canvas-interactive', interactive);
       previousFrameTime = 0;
       renderer.setAnimationLoop((time) => {
         if (disposed) return;
@@ -238,6 +242,7 @@ export function PlanetCanvas() {
       }
       resize();
       startAnimation();
+      onReadyRef.current?.();
     }
 
     function pointerDown(event: PointerEvent) {
@@ -335,13 +340,15 @@ export function PlanetCanvas() {
       fallback();
     }
 
-    targetCanvas.addEventListener('pointerdown', pointerDown);
-    targetCanvas.addEventListener('pointermove', pointerMove);
-    targetCanvas.addEventListener('pointerup', pointerEnd);
-    targetCanvas.addEventListener('pointercancel', pointerEnd);
-    targetCanvas.addEventListener('lostpointercapture', pointerEnd);
-    targetCanvas.addEventListener('wheel', wheel, { passive: false });
-    targetCanvas.addEventListener('keydown', keyDown);
+    if (interactive) {
+      targetCanvas.addEventListener('pointerdown', pointerDown);
+      targetCanvas.addEventListener('pointermove', pointerMove);
+      targetCanvas.addEventListener('pointerup', pointerEnd);
+      targetCanvas.addEventListener('pointercancel', pointerEnd);
+      targetCanvas.addEventListener('lostpointercapture', pointerEnd);
+      targetCanvas.addEventListener('wheel', wheel, { passive: false });
+      targetCanvas.addEventListener('keydown', keyDown);
+    }
     targetCanvas.addEventListener('webglcontextlost', contextLost);
     window.addEventListener('resize', resize);
     resizeObserver = new ResizeObserver(resize);
@@ -355,13 +362,15 @@ export function PlanetCanvas() {
       renderer.setAnimationLoop(null);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', resize);
-      targetCanvas.removeEventListener('pointerdown', pointerDown);
-      targetCanvas.removeEventListener('pointermove', pointerMove);
-      targetCanvas.removeEventListener('pointerup', pointerEnd);
-      targetCanvas.removeEventListener('pointercancel', pointerEnd);
-      targetCanvas.removeEventListener('lostpointercapture', pointerEnd);
-      targetCanvas.removeEventListener('wheel', wheel);
-      targetCanvas.removeEventListener('keydown', keyDown);
+      if (interactive) {
+        targetCanvas.removeEventListener('pointerdown', pointerDown);
+        targetCanvas.removeEventListener('pointermove', pointerMove);
+        targetCanvas.removeEventListener('pointerup', pointerEnd);
+        targetCanvas.removeEventListener('pointercancel', pointerEnd);
+        targetCanvas.removeEventListener('lostpointercapture', pointerEnd);
+        targetCanvas.removeEventListener('wheel', wheel);
+        targetCanvas.removeEventListener('keydown', keyDown);
+      }
       targetCanvas.removeEventListener('webglcontextlost', contextLost);
       if (loadedModel) disposeGlobe(loadedModel);
       else {
@@ -371,16 +380,16 @@ export function PlanetCanvas() {
       renderer.dispose();
       targetCanvas.classList.remove('planet-canvas-interactive', 'planet-canvas-dragging', 'planet-canvas-fallback');
     };
-  }, []);
+  }, [interactive]);
 
   return (
     <canvas
       ref={canvasRef}
-      className="planet-canvas"
+      className={`planet-canvas ${className}`.trim()}
       role="img"
-      aria-label="Globo Nexus 3D interativo. Arraste para girar, use dois dedos para aproximar ou as setas do teclado para explorar."
-      aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-      tabIndex={0}
+      aria-label={interactive ? 'Globo Nexus 3D interativo. Arraste para girar, use dois dedos para aproximar ou as setas do teclado para explorar.' : 'Globo Nexus 3D em rotação automática.'}
+      aria-keyshortcuts={interactive ? 'ArrowLeft ArrowRight ArrowUp ArrowDown' : undefined}
+      tabIndex={interactive ? 0 : -1}
     />
   );
 }
