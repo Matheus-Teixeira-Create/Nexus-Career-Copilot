@@ -37,3 +37,5 @@ frontend/.env.*
 *.db
 *.sqlite
 *.sqlite3
+
+*.sqlite3
