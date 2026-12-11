@@ -1,4 +1,4 @@
-
+﻿
 # Python
 __pycache__/
 *.py[cod]
@@ -37,3 +37,4 @@ frontend/.env.*
 *.db
 *.sqlite
 *.sqlite3
+

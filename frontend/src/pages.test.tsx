@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationDetailPage, DashboardPage, DraftsPage, JobsPage } from './pages';
 import { AnimatedNumber } from './ui';
 
+vi.mock('./auth', () => ({ useAuth: () => ({ loginTransition: null }) }));
+
 function json(status: number, value?: unknown) {
   return new Response(value === undefined ? null : JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 }
