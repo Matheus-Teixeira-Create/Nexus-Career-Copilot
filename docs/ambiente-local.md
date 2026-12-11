@@ -33,10 +33,10 @@ Se ainda não houver `.env`, crie a configuração local a partir do modelo e ge
 
 ```powershell
 Copy-Item .env.example .env
-python -c "from pathlib import Path; import secrets; p=Path('.env'); s=p.read_text(encoding='utf-8').replace('DATABASE_URL=', 'DATABASE_URL=sqlite:///./linkedin-ai-agent-dev.sqlite3').replace('JWT_SECRET_KEY=', 'JWT_SECRET_KEY='+secrets.token_urlsafe(48)); p.write_text(s, encoding='utf-8')"
+python -c "from pathlib import Path; import secrets; p=Path('.env'); s=p.read_text(encoding='utf-8').replace('DATABASE_URL=', 'DATABASE_URL=sqlite:///./nexus-dev.sqlite3').replace('JWT_SECRET_KEY=', 'JWT_SECRET_KEY='+secrets.token_urlsafe(48)); p.write_text(s, encoding='utf-8')"
 ```
 
-Não execute esses comandos se `.env` já existir; preserve o arquivo e confira nele `APP_ENV=development`, `AUTH_COOKIE_SECURE=false`, `AUTH_COOKIE_SAMESITE=lax`, `DATABASE_URL=sqlite:///./linkedin-ai-agent-dev.sqlite3` e uma `JWT_SECRET_KEY` válida. O `.env` é ignorado pelo Git. Não copie valores de segredo para o README ou para arquivos rastreados.
+Não execute esses comandos se `.env` já existir; preserve o arquivo e confira nele `APP_ENV=development`, `AUTH_COOKIE_SECURE=false`, `AUTH_COOKIE_SAMESITE=lax`, `DATABASE_URL=sqlite:///./nexus-dev.sqlite3` e uma `JWT_SECRET_KEY` válida. O `.env` é ignorado pelo Git. Não copie valores de segredo para o README ou para arquivos rastreados.
 
 ## Subir o backend
 
@@ -53,7 +53,7 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-As migrations são aplicadas ao SQLite configurado em `DATABASE_URL`. O arquivo `linkedin-ai-agent-dev.sqlite3` fica na raiz do repositório e é ignorado pelo Git. O banco PostgreSQL é exigido para produção; além disso, o próprio backend bloqueia inicialização em produção até haver rate limiting compartilhado validado.
+As migrations são aplicadas ao SQLite configurado em `DATABASE_URL`. O arquivo `nexus-dev.sqlite3` fica na raiz do repositório e é ignorado pelo Git. O banco PostgreSQL é exigido para produção; além disso, o próprio backend bloqueia inicialização em produção até haver rate limiting compartilhado validado.
 
 Deixe este terminal aberto. Para parar a API, pressione `Ctrl+C`.
 
@@ -77,7 +77,7 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `AUTH_COOKIE_SECURE=false` permite que os cookies de sessão sejam enviados por HTTP local. Mantenha HTTPS e `AUTH_COOKIE_SECURE=true` em produção; esta configuração local não altera produção.
 - `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; `none` exige cookie seguro. Use `lax` localmente.
 - `LOG_LEVEL` aceita `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL` e usa `INFO` por padrão. `JWT_ISSUER` e `JWT_AUDIENCE` têm padrões do projeto; `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` precisam ser inteiros positivos e usam 15 e 14 como padrões.
-- `AI_PROVIDER`, `AI_API_KEY` e `LINKEDIN_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
+- `AI_PROVIDER`, `AI_API_KEY` e `NEXUS_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
 - Após o cadastro, já é possível entrar com o e-mail e a senha. Nenhum serviço de e-mail é necessário para testar o fluxo local.
 
 ## Problemas comuns

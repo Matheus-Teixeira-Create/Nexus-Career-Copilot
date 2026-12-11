@@ -1,6 +1,6 @@
 # Painel web
 
-Frontend Vite + React + TypeScript para a API FastAPI existente. As telas usam os contratos `/auth`, `/me/agent`, `/me/search-criteria`, `/me/professional-profile`, `/me/saved-jobs`, `/me/job-search`, `/me/application-drafts` e `/me/applications` descritos abaixo. O painel não inclui dados de demonstração: cartões e listas mostram apenas valores recebidos da API.
+Frontend Vite + React + TypeScript para a API FastAPI existente. As telas usam os contratos `/auth`, `/me/nexus`, `/me/search-criteria`, `/me/professional-profile`, `/me/saved-jobs`, `/me/job-search`, `/me/application-drafts` e `/me/applications` descritos abaixo. O painel não inclui dados de demonstração: cartões e listas mostram apenas valores recebidos da API.
 
 ## Instalar e executar
 
@@ -49,20 +49,20 @@ Todas as chamadas são relativas à origem atual e usam `credentials: "include"`
 | `POST /auth/refresh` | Rotacionar cookies de sessão usando o refresh cookie e CSRF. |
 | `POST /auth/logout` | Revogar sessão e limpar cookies (204). |
 | `GET /auth/me` | Confirmar o usuário autenticado. |
-| `GET /me/agent/status` | Prontidão, totais e última atividade. |
-| `POST /me/agent/search` | Pedir busca à API; o corpo é vazio. |
-| `GET /me/agent/activities` | Atividades com `activity_type`, `result`, `offset`, `limit`. |
-| `GET /me/agent/vacancies/{vacancy_id}/compatibility` | Compatibilidade de uma vaga. |
-| `POST /me/agent/vacancies/{vacancy_id}/draft` | Preparar rascunho com origem rastreada; corpo vazio. |
+| `GET /me/nexus/status` | Prontidão, totais e última atividade. |
+| `POST /me/nexus/search` | Pedir busca à API; o corpo é vazio. |
+| `GET /me/nexus/activities` | Atividades com `activity_type`, `result`, `offset`, `limit`. |
+| `GET /me/nexus/vacancies/{vacancy_id}/compatibility` | Compatibilidade de uma vaga. |
+| `POST /me/nexus/vacancies/{vacancy_id}/draft` | Preparar rascunho com origem rastreada; corpo vazio. |
 | `GET`, `PUT`, `PATCH`, `DELETE /me/search-criteria` | Ler, criar, editar ou remover critérios. Entrada: `professional_area`, `desired_title`, `work_mode`, `location`, `seniority`, `salary_min`, `salary_max`, `skills`; resposta contém os mesmos campos. O painel usa GET/PUT/PATCH. |
 | `GET`, `PUT`, `PATCH`, `DELETE /me/professional-profile` | Ler, criar, editar ou remover perfil. Entrada/resposta: `name`, `professional_summary`, `location`, `technical_skills`, `behavioral_skills`, `technologies`, `education`, `experience`, `languages`, `projects`, `courses_certifications`, `links`. O painel usa GET/PUT/PATCH. |
 | `GET`, `PUT /me/saved-jobs`; `DELETE /me/saved-jobs/{vacancy_id}` | GET retorna lista `{vacancy_id, saved_at, vacancy}`; PUT recebe `{vacancy_id}` e retorna uma associação; DELETE retorna 204. |
 | `POST /me/job-search`; `GET /me/job-search/results` | Busca pela API ou consulta do catálogo. Resposta: `{status, message, provider_ids, failures, items}`; cada item contém `vacancy_id`, `vacancy` e `compatibility`. Busca POST exige CSRF. |
 | `POST`, `GET /me/application-drafts`; `GET`, `PATCH`, `DELETE /me/application-drafts/{draft_id}` | POST recebe `{vacancy_id}` e cria/regenera; GET de coleção retorna lista e GET de ID retorna `{id, vacancy_id, version, created_at, updated_at, items, pending}`. PATCH recebe `{expected_version, edits: [{item_id, content}], resolve_pending: [id]}`; DELETE retorna 204. |
 | `POST`, `GET /me/applications`; `GET`, `PATCH /me/applications/{application_id}`; `POST /me/applications/{application_id}/status`; `POST /me/applications/{application_id}/cancel` | GET coleção aceita `status`, `offset`, `limit` e retorna `{items, offset, limit}`; POST recebe `{vacancy_id, draft_id, platform, notes}`; detalhe inclui snapshot/histórico; PATCH recebe `version` e `notes`, `outcome` e/ou `platform`; mudança de estado recebe `version`, `status` e opcionalmente `applied_at`; cancelamento recebe `version`. |
-| `GET /me/agent/status`; `POST /me/agent/search` | Status retorna `{profile_exists, criteria_exists, providers_enabled_count, saved_vacancies_count, drafts_count, active_applications_count, last_activity_at, missing_codes}`. Busca aceita corpo vazio e retorna `{result, reason_code, search}`. |
-| `GET /me/agent/vacancies/{vacancy_id}/compatibility`; `POST /me/agent/vacancies/{vacancy_id}/draft` | Compatibilidade retorna `{result, reason_code, compatibility}`; preparar rascunho aceita corpo vazio e retorna `{result, reason_code, draft}`. |
-| `GET /me/agent/activities` | Aceita `activity_type`, `result`, `offset` (padrão 0) e `limit` (padrão 50, máximo 100); retorna `{items, offset, limit}`. Atividades incluem tipo, resultado, código de motivo, IDs associados e contagem quando disponíveis. |
+| `GET /me/nexus/status`; `POST /me/nexus/search` | Status retorna `{profile_exists, criteria_exists, providers_enabled_count, saved_vacancies_count, drafts_count, active_applications_count, last_activity_at, missing_codes}`. Busca aceita corpo vazio e retorna `{result, reason_code, search}`. |
+| `GET /me/nexus/vacancies/{vacancy_id}/compatibility`; `POST /me/nexus/vacancies/{vacancy_id}/draft` | Compatibilidade retorna `{result, reason_code, compatibility}`; preparar rascunho aceita corpo vazio e retorna `{result, reason_code, draft}`. |
+| `GET /me/nexus/activities` | Aceita `activity_type`, `result`, `offset` (padrão 0) e `limit` (padrão 50, máximo 100); retorna `{items, offset, limit}`. Atividades incluem tipo, resultado, código de motivo, IDs associados e contagem quando disponíveis. |
 
 As rotas de autenticação recebem `email` e `password`; cadastro retorna 202 com `{message}`, login retorna `{id, email, created_at}` e define cookies, refresh retorna `{message}` e logout retorna 204. As rotas de leitura retornam JSON de recurso, listas ou páginas `{items, offset, limit}` conforme os schemas atuais. Estados de candidatura são `preparing`, `ready_to_submit`, `submitted`, `under_review`, `interview`, `rejected`, `cancelled` e `submission_error`. A API responde erros sanitizados: 401 para autenticação/sessão inválida, 403 para CSRF, 404 para registro ausente, 409 para versão obsoleta ou duplicidade, 422 para entrada inválida, 429 para limite de tentativas (`Retry-After`), 500 com `request_id` e 503 para dependência/configuração indisponível. Os detalhes são tratados com mensagens seguras no cliente.
 
@@ -70,8 +70,8 @@ As rotas de autenticação recebem `email` e `password`; cadastro retorna 202 co
 
 - Experiências, formação, idiomas, projetos, certificações e links do perfil são somente leitura nesta tela. O perfil e os critérios não expõem uma versão no JSON; o backend verifica concorrência e devolve 409. A interface recarrega os dados após conflito.
 - A API não oferece uma rota independente para buscar uma vaga por identificador. O detalhe é montado a partir de vagas salvas e resultados do catálogo retornados pela API; um identificador fora dessas listas não tem detalhe exibível.
-- Sem provedores configurados, o painel informa que o agente está em espera e não inventa vagas ou contagens.
-- O dashboard consulta status e atividades a cada 15 segundos, pausa com a aba oculta e aumenta o intervalo após erros. Não usa WebSocket, SSE, notificações ou configurações do agente.
+- Sem provedores configurados, o painel informa que o Nexus está em espera e não inventa vagas ou contagens.
+- O dashboard consulta status e atividades a cada 15 segundos, pausa com a aba oculta e aumenta o intervalo após erros. Não usa WebSocket, SSE, notificações ou configurações do Nexus.
 - Não há envio de candidatura, upload, geração de PDF/DOCX, integração de IA ou chamadas a domínios externos.
 
 ## Deploy

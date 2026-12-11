@@ -59,7 +59,7 @@ class UserORM(Base):
     applications: Mapped[list["ApplicationORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
-    agent_activities: Mapped[list["AgentActivityORM"]] = relationship(
+    nexus_activities: Mapped[list["NexusActivityORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
 
@@ -610,23 +610,23 @@ class ApplicationHistoryORM(Base):
     application: Mapped[ApplicationORM] = relationship(back_populates="history")
 
 
-class AgentActivityORM(Base):
+class NexusActivityORM(Base):
     """Auditoria sem texto livre nem conteúdo pessoal do usuário."""
 
-    __tablename__ = "agent_activities"
+    __tablename__ = "nexus_activities"
     __table_args__ = (
-        Index("ix_agent_activities_user_occurred", "user_id", "occurred_at"),
-        CheckConstraint("items_count IS NULL OR items_count >= 0", name="ck_agent_activity_items_count_nonnegative"),
+        Index("ix_nexus_activities_user_occurred", "user_id", "occurred_at"),
+        CheckConstraint("items_count IS NULL OR items_count >= 0", name="ck_nexus_activity_items_count_nonnegative"),
         CheckConstraint(
             "activity_type IN ('job_search', 'compatibility_analysis', 'draft_prepared')",
-            name="ck_agent_activity_type",
+            name="ck_nexus_activity_type",
         ),
-        CheckConstraint("result IN ('success', 'failed', 'blocked')", name="ck_agent_activity_result"),
+        CheckConstraint("result IN ('success', 'failed', 'blocked')", name="ck_nexus_activity_result"),
         CheckConstraint(
             "reason_code IS NULL OR reason_code IN "
             "('no_providers_configured', 'profile_missing', 'criteria_missing', 'vacancy_not_found', "
             "'providers_unavailable', 'partial_provider_failure', 'draft_preparation_failed', 'draft_conflict')",
-            name="ck_agent_activity_reason_code",
+            name="ck_nexus_activity_reason_code",
         ),
     )
 
@@ -646,4 +646,4 @@ class AgentActivityORM(Base):
     )
     items_count: Mapped[int | None] = mapped_column()
 
-    user: Mapped[UserORM] = relationship(back_populates="agent_activities")
+    user: Mapped[UserORM] = relationship(back_populates="nexus_activities")

@@ -106,13 +106,13 @@ class Settings:
     log_level: str = "INFO"
     ai_provider: str | None = None
     ai_api_key: str | None = field(default=None, repr=False)
-    linkedin_client_id: str | None = None
-    linkedin_client_secret: str | None = field(default=None, repr=False)
-    linkedin_redirect_uri: str | None = None
+    nexus_client_id: str | None = None
+    nexus_client_secret: str | None = field(default=None, repr=False)
+    nexus_redirect_uri: str | None = None
     database_url: str | None = field(default=None, repr=False)
     jwt_secret_key: str | None = field(default=None, repr=False)
-    jwt_issuer: str = "linkedin-ai-agent"
-    jwt_audience: str = "linkedin-ai-agent-client"
+    jwt_issuer: str = "nexus-career-copilot"
+    jwt_audience: str = "nexus-career-copilot-client"
     access_token_ttl_minutes: int = 15
     refresh_token_ttl_days: int = 14
     auth_cookie_secure: bool = False
@@ -178,17 +178,17 @@ class Settings:
         if app_env == "production" and raw_cookie_secure.casefold() != "true":
             raise SettingsError("AUTH_COOKIE_SECURE deve ser definido exatamente como true em produção.")
 
-        jwt_issuer = optional_value("JWT_ISSUER") or "linkedin-ai-agent"
-        jwt_audience = optional_value("JWT_AUDIENCE") or "linkedin-ai-agent-client"
+        jwt_issuer = optional_value("JWT_ISSUER") or "nexus-career-copilot"
+        jwt_audience = optional_value("JWT_AUDIENCE") or "nexus-career-copilot-client"
 
         return cls(
             app_env=app_env,
             log_level=log_level,
             ai_provider=optional_value("AI_PROVIDER"),
             ai_api_key=optional_value("AI_API_KEY"),
-            linkedin_client_id=optional_value("LINKEDIN_CLIENT_ID"),
-            linkedin_client_secret=optional_value("LINKEDIN_CLIENT_SECRET"),
-            linkedin_redirect_uri=optional_value("LINKEDIN_REDIRECT_URI"),
+            nexus_client_id=optional_value("NEXUS_CLIENT_ID"),
+            nexus_client_secret=optional_value("NEXUS_CLIENT_SECRET"),
+            nexus_redirect_uri=optional_value("NEXUS_REDIRECT_URI"),
             database_url=optional_value("DATABASE_URL"),
             jwt_secret_key=optional_value("JWT_SECRET_KEY"),
             jwt_issuer=jwt_issuer,

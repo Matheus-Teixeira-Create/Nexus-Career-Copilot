@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ApiError, endpoints } from './api';
 
-import { activityLabel, MISSING_LABELS, STATUS_LABELS, TRANSITIONS, type AgentActivity, type Application, type ApplicationItem, type Criteria, type Draft, type Profile, type SavedJob, type SearchResult, type Vacancy } from './domain';
+import { activityLabel, MISSING_LABELS, STATUS_LABELS, TRANSITIONS, type NexusActivity, type Application, type ApplicationItem, type Criteria, type Draft, type Profile, type SavedJob, type SearchResult, type Vacancy } from './domain';
 
 import { useDashboardPolling } from './polling';
 import { useAuth } from './auth';
@@ -48,11 +48,11 @@ export function DashboardPage() {
 
   if (loading && !data) return <>
     <PageHeader eyebrow="VISÃO GERAL" title="Seu painel" description="Carregando seu espaço de trabalho."/>
-    <section className="readiness readiness-loading panel"><DashboardGlobe/><div className="readiness-copy"><p className="eyebrow">STATUS DO AGENTE</p><h2>Conectando ao seu espaço</h2><p>Carregando o estado do agente…</p></div></section>
+    <section className="readiness readiness-loading panel"><DashboardGlobe/><div className="readiness-copy"><p className="eyebrow">STATUS DO NEXUS</p><h2>Conectando ao seu espaço</h2><p>Carregando o estado do Nexus…</p></div></section>
   </>;
   if (!data) return <>
     <PageHeader eyebrow="VISÃO GERAL" title="Seu painel" description="Acompanhe o que está acontecendo."/>
-    <section className="readiness readiness-loading panel"><DashboardGlobe/><div className="readiness-copy"><p className="eyebrow">STATUS DO AGENTE</p><h2>Estado indisponível</h2><p>Não foi possível consultar o agente agora.</p></div></section>
+    <section className="readiness readiness-loading panel"><DashboardGlobe/><div className="readiness-copy"><p className="eyebrow">STATUS DO NEXUS</p><h2>Estado indisponível</h2><p>Não foi possível consultar o Nexus agora.</p></div></section>
     <PageState kind="error" message={error || 'Não foi possível carregar o painel.'} action={retryButton(() => window.location.reload())}/>
   </>;
   const status = data.status;
@@ -73,17 +73,17 @@ export function DashboardPage() {
 
     {error && <p className="inline-error" role="status">{error} Os dados exibidos são da última atualização concluída.</p>}
 
-    <AgentTicker activities={data.activities}/>
+    <NexusTicker activities={data.activities}/>
 
     <Reveal className="readiness panel">
 
       <DashboardGlobe/>
 
-      <div className="readiness-copy"><p className="eyebrow">ESTADO DO AGENTE</p>
+      <div className="readiness-copy"><p className="eyebrow">ESTADO DO NEXUS</p>
 
-        <h2>{status.providers_enabled_count === 0 ? 'Agente em espera' : status.missing_codes.length ? 'Quase pronto para começar' : 'Tudo pronto para buscar'}</h2>
+        <h2>{status.providers_enabled_count === 0 ? 'Nexus em espera' : status.missing_codes.length ? 'Quase pronto para começar' : 'Tudo pronto para buscar'}</h2>
 
-        <p>{status.providers_enabled_count === 0 ? 'Agente em espera: nenhum provedor de vagas configurado.' : 'O agente usa somente as fontes autorizadas configuradas na API.'}</p>
+        <p>{status.providers_enabled_count === 0 ? 'Nexus em espera: nenhum provedor de vagas configurado.' : 'O Nexus usa somente as fontes autorizadas configuradas na API.'}</p>
 
         {!!status.missing_codes.length && <ul className="missing-list">{status.missing_codes.map((code) => <li key={code}>{MISSING_LABELS[code] ?? 'Há uma etapa de configuração pendente'}</li>)}</ul>}
 
@@ -99,7 +99,7 @@ export function DashboardPage() {
 
     </section>
 
-    <div className="section-heading"><div><p className="eyebrow">REGISTRO RECENTE</p><h2>Atividade do agente</h2></div><Link className="text-link" to="/atividades">Ver todas <span aria-hidden="true">↗</span></Link></div>
+    <div className="section-heading"><div><p className="eyebrow">REGISTRO RECENTE</p><h2>Atividade do Nexus</h2></div><Link className="text-link" to="/atividades">Ver todas <span aria-hidden="true">↗</span></Link></div>
 
     {data.activities.length ? <ActivityList items={data.activities.slice(0, 5)}/> : <PageState kind="empty" message="Nenhuma atividade registrada até agora."/>}
 
@@ -109,17 +109,17 @@ export function DashboardPage() {
 
 
 
-function AgentTicker({ activities }: { activities: AgentActivity[] }) {
+function NexusTicker({ activities }: { activities: NexusActivity[] }) {
 
   const labels = activities.map((item) => activityLabel(item));
 
-  return <div className="ticker panel"><span className="ticker-mark" aria-hidden="true">◌</span><span className="visually-hidden">Atividades recentes: {labels.length ? labels.join('. ') : 'ainda não há atividades registradas.'}</span><div className="ticker-window" aria-hidden="true">{labels.length ? <div className="ticker-track">{[...labels, ...labels].map((label, index) => <span key={`${label}-${index}`}><i/> {label}</span>)}</div> : <p>As atividades do agente aparecerão aqui quando forem registradas.</p>}</div></div>;
+  return <div className="ticker panel"><span className="ticker-mark" aria-hidden="true">◌</span><span className="visually-hidden">Atividades recentes: {labels.length ? labels.join('. ') : 'ainda não há atividades registradas.'}</span><div className="ticker-window" aria-hidden="true">{labels.length ? <div className="ticker-track">{[...labels, ...labels].map((label, index) => <span key={`${label}-${index}`}><i/> {label}</span>)}</div> : <p>As atividades do Nexus aparecerão aqui quando forem registradas.</p>}</div></div>;
 
 }
 
 
 
-export function ActivityList({ items }: { items: AgentActivity[] }) {
+export function ActivityList({ items }: { items: NexusActivity[] }) {
 
   return <div className="activity-list">{items.map((item, index) => <Reveal className="activity-row panel" key={item.id}><span className={`activity-dot dot-${item.result}`} aria-hidden="true"/><div className="activity-text"><strong>{activityLabel(item)}</strong><span>{item.items_count === null ? 'Sem itens informados' : `${item.items_count} ${item.items_count === 1 ? 'item' : 'itens'}`}</span></div><time dateTime={item.occurred_at}>{new Date(item.occurred_at).toLocaleString('pt-BR')}</time><span className="activity-number">{String(index + 1).padStart(2, '0')}</span></Reveal>)}</div>;
 
@@ -201,7 +201,7 @@ export function ProfilePage() {
 
     <form className="panel form-panel stack" onSubmit={save}>
 
-      <div className="form-section-title"><span>01</span><div><h2>Apresentação</h2><p>Informações usadas pelo agente para avaliar compatibilidade.</p></div></div>
+      <div className="form-section-title"><span>01</span><div><h2>Apresentação</h2><p>Informações usadas pelo Nexus para avaliar compatibilidade.</p></div></div>
 
       <div className="form-grid"><label>Nome<input value={profile.name ?? ''} onChange={(e) => setProfile({ ...profile, name: e.target.value || null })}/></label><label>Localização<input value={profile.location ?? ''} onChange={(e) => setProfile({ ...profile, location: e.target.value || null })}/></label></div>
 
@@ -369,7 +369,7 @@ export function JobsPage() {
 
       const response = await endpoints.search();
 
-      if (response.reason_code === 'no_providers_configured') setNotice('Agente em espera: nenhum provedor de vagas configurado. Nenhuma vaga foi simulada.');
+      if (response.reason_code === 'no_providers_configured') setNotice('Nexus em espera: nenhum provedor de vagas configurado. Nenhuma vaga foi simulada.');
 
       else if (response.reason_code === 'criteria_missing') setNotice('Defina seus critérios de busca antes de pesquisar.');
 
@@ -403,7 +403,7 @@ export function JobsPage() {
 
   return <>
 
-    <PageHeader eyebrow="OPORTUNIDADES" title="Vagas" description="Consulte sua lista pessoal ou solicite uma nova busca ao agente."><button className="button button-primary" onClick={runSearch} disabled={searching}>{searching ? 'Buscando…' : '↗ Buscar vagas'}</button></PageHeader>
+    <PageHeader eyebrow="OPORTUNIDADES" title="Vagas" description="Consulte sua lista pessoal ou solicite uma nova busca ao Nexus."><button className="button button-primary" onClick={runSearch} disabled={searching}>{searching ? 'Buscando…' : '↗ Buscar vagas'}</button></PageHeader>
 
     {error && <div className="error" role="alert">{error} {retryButton(() => setReloadKey((n) => n + 1))}</div>}{notice && <p className="notice" role="status">{notice}</p>}
 
@@ -709,7 +709,7 @@ export function ActivitiesPage() {
 
   const [search, setSearch] = useSearchParams();
 
-  const [items, setItems] = useState<AgentActivity[]>([]);
+  const [items, setItems] = useState<NexusActivity[]>([]);
 
   const [loading, setLoading] = useState(true);
 
@@ -739,7 +739,7 @@ export function ActivitiesPage() {
 
   return <>
 
-    <PageHeader eyebrow="REGISTRO DO AGENTE" title="Atividades" description="Histórico paginado das ações registradas pela API."><div className="filter-row"><label>Tipo<select value={type} onChange={(e) => update('activity_type', e.target.value)}><option value="">Todos</option><option value="job_search">Busca de vagas</option><option value="compatibility_analysis">Compatibilidade</option><option value="draft_prepared">Rascunho</option></select></label><label>Resultado<select value={result} onChange={(e) => update('result', e.target.value)}><option value="">Todos</option><option value="success">Concluída</option><option value="blocked">Em espera</option><option value="failed">Com falha</option></select></label></div></PageHeader>
+    <PageHeader eyebrow="REGISTRO DO NEXUS" title="Atividades" description="Histórico paginado das ações registradas pela API."><div className="filter-row"><label>Tipo<select value={type} onChange={(e) => update('activity_type', e.target.value)}><option value="">Todos</option><option value="job_search">Busca de vagas</option><option value="compatibility_analysis">Compatibilidade</option><option value="draft_prepared">Rascunho</option></select></label><label>Resultado<select value={result} onChange={(e) => update('result', e.target.value)}><option value="">Todos</option><option value="success">Concluída</option><option value="blocked">Em espera</option><option value="failed">Com falha</option></select></label></div></PageHeader>
 
     {error && <PageState kind="error" message={error}/>} {loading && <PageState kind="loading" message="Carregando atividades…"/>}{!loading && !error && !items.length && <PageState kind="empty" message="Nenhuma atividade encontrada para estes filtros."/>}{!loading && !!items.length && <ActivityList items={items}/>}
 

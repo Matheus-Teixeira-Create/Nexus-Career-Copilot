@@ -1,4 +1,4 @@
-"""Registro mínimo e privado das ações executadas pelo agente."""
+"""Registro mínimo e privado das ações executadas pelo Nexus."""
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -6,19 +6,19 @@ from enum import Enum
 from uuid import UUID, uuid4
 
 
-class AgentActivityType(str, Enum):
+class NexusActivityType(str, Enum):
     JOB_SEARCH = "job_search"
     COMPATIBILITY_ANALYSIS = "compatibility_analysis"
     DRAFT_PREPARED = "draft_prepared"
 
 
-class AgentActivityResult(str, Enum):
+class NexusActivityResult(str, Enum):
     SUCCESS = "success"
     FAILED = "failed"
     BLOCKED = "blocked"
 
 
-class AgentActivityReason(str, Enum):
+class NexusActivityReason(str, Enum):
     NO_PROVIDERS_CONFIGURED = "no_providers_configured"
     PROFILE_MISSING = "profile_missing"
     CRITERIA_MISSING = "criteria_missing"
@@ -30,11 +30,11 @@ class AgentActivityReason(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class AgentActivity:
+class NexusActivity:
     user_id: UUID
-    activity_type: AgentActivityType
-    result: AgentActivityResult
-    reason_code: AgentActivityReason | None = None
+    activity_type: NexusActivityType
+    result: NexusActivityResult
+    reason_code: NexusActivityReason | None = None
     vacancy_id: UUID | None = None
     draft_id: UUID | None = None
     items_count: int | None = None
@@ -48,10 +48,10 @@ class AgentActivity:
             raise ValueError("vacancy_id deve ser UUID ou None.")
         if self.draft_id is not None and not isinstance(self.draft_id, UUID):
             raise ValueError("draft_id deve ser UUID ou None.")
-        object.__setattr__(self, "activity_type", AgentActivityType(self.activity_type))
-        object.__setattr__(self, "result", AgentActivityResult(self.result))
+        object.__setattr__(self, "activity_type", NexusActivityType(self.activity_type))
+        object.__setattr__(self, "result", NexusActivityResult(self.result))
         if self.reason_code is not None:
-            object.__setattr__(self, "reason_code", AgentActivityReason(self.reason_code))
+            object.__setattr__(self, "reason_code", NexusActivityReason(self.reason_code))
         if self.items_count is not None and (
             isinstance(self.items_count, bool) or not isinstance(self.items_count, int) or self.items_count < 0
         ):

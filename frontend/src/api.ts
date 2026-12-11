@@ -1,4 +1,4 @@
-import type { AgentActivity, AgentStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User } from './domain';
+import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User } from './domain';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -88,8 +88,8 @@ export const endpoints = {
   register: (email: string, password: string) => api<{ message: string }>('/auth/register', { method: 'POST', body: { email, password } }),
   verifyEmail: (token: string) => api<{ message: string }>('/auth/verify-email', { method: 'POST', body: { token } }),
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
-  status: () => api<AgentStatus>('/me/agent/status'),
-  activities: (query = '') => api<{ items: AgentActivity[]; offset: number; limit: number }>(`/me/agent/activities${query}`),
+  status: () => api<NexusStatus>('/me/nexus/status'),
+  activities: (query = '') => api<{ items: NexusActivity[]; offset: number; limit: number }>(`/me/nexus/activities${query}`),
   criteria: () => api<Criteria>('/me/search-criteria'),
   saveCriteria: (data: Criteria, exists = true) => api<Criteria>('/me/search-criteria', { method: exists ? 'PATCH' : 'PUT', body: data }),
   profile: () => api<Profile>('/me/professional-profile'),
@@ -97,9 +97,9 @@ export const endpoints = {
   savedJobs: () => api<SavedJob[]>('/me/saved-jobs'),
   saveJob: (vacancy_id: string) => api<SavedJob>('/me/saved-jobs', { method: 'PUT', body: { vacancy_id } }),
   removeSavedJob: (id: string) => api<void>(`/me/saved-jobs/${id}`, { method: 'DELETE' }),
-  search: () => api<{ result: string; reason_code: string | null; search: SearchResult | null }>('/me/agent/search', { method: 'POST' }),
-  compatibility: (id: string) => api<{ result: string; reason_code: string | null; compatibility: SearchResult['items'][number]['compatibility'] | null }>(`/me/agent/vacancies/${id}/compatibility`),
-  prepareDraft: (id: string) => api<{ result: string; reason_code: string | null; draft: Draft | null }>(`/me/agent/vacancies/${id}/draft`, { method: 'POST' }),
+  search: () => api<{ result: string; reason_code: string | null; search: SearchResult | null }>('/me/nexus/search', { method: 'POST' }),
+  compatibility: (id: string) => api<{ result: string; reason_code: string | null; compatibility: SearchResult['items'][number]['compatibility'] | null }>(`/me/nexus/vacancies/${id}/compatibility`),
+  prepareDraft: (id: string) => api<{ result: string; reason_code: string | null; draft: Draft | null }>(`/me/nexus/vacancies/${id}/draft`, { method: 'POST' }),
   searchResults: () => api<SearchResult>('/me/job-search/results'),
   drafts: () => api<Draft[]>('/me/application-drafts'),
   editDraft: (draft: Draft, edits: Array<{ item_id: string; content: string }>, resolve_pending: string[]) => api<Draft>(`/me/application-drafts/${draft.id}`, { method: 'PATCH', body: { expected_version: draft.version, edits, resolve_pending } }),

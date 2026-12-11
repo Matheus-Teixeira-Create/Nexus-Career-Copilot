@@ -1,4 +1,4 @@
-"""API de orquestração do agente, sempre no escopo do usuário autenticado."""
+"""API de orquestração do Nexus, sempre no escopo do usuário autenticado."""
 
 from uuid import UUID
 
@@ -9,22 +9,22 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_principal, get_db_session, require_csrf
 from app.api.routes.application_drafts import _response as draft_response
 from app.api.routes.job_search import _compatibility_response, _search_response
-from app.models.agent_activity import AgentActivityResult, AgentActivityType
-from app.repositories.agent_activity_repository import AgentActivityRepository
-from app.schemas.agent import (
-    AgentActivityListResponse,
-    AgentActivityResponse,
-    AgentCompatibilityResponse,
-    AgentDraftResponse,
-    AgentEmptyRequest,
-    AgentSearchResponse,
-    AgentStatusResponse,
+from app.models.nexus_activity import NexusActivityResult, NexusActivityType
+from app.repositories.nexus_activity_repository import NexusActivityRepository
+from app.schemas.nexus import (
+    NexusActivityListResponse,
+    NexusActivityResponse,
+    NexusCompatibilityResponse,
+    NexusDraftResponse,
+    NexusEmptyRequest,
+    NexusSearchResponse,
+    NexusStatusResponse,
 )
-from app.services.agent_service import AgentService
+from app.services.nexus_service import NexusService
 from app.services.authentication_service import AuthenticatedPrincipal
 
 
-router = APIRouter(prefix="/me/agent", tags=["agente"])
+router = APIRouter(prefix="/me/nexus", tags=["nexus"])
 
 
 def _reject_user_id(request: Request) -> None:
@@ -32,16 +32,16 @@ def _reject_user_id(request: Request) -> None:
         raise HTTPException(status_code=422, detail="O parâmetro user_id não é aceito.")
 
 
-@router.get("/status", response_model=AgentStatusResponse, dependencies=[Depends(_reject_user_id)])
-def get_agent_status(
+@router.get("/status", response_model=NexusStatusResponse, dependencies=[Depends(_reject_user_id)])
+def get_nexus_status(
     request: Request,
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
-) -> AgentStatusResponse:
+) -> NexusStatusResponse:
     providers = tuple(request.app.state.job_search_providers)
     search_providers_count = sum(1 for provider in providers if provider.capabilities.supports_search)
-    readiness = AgentService().readiness(session, principal.user.id, search_providers_count)
-    return AgentStatusResponse(
+    readiness = NexusService().readiness(session, principal.user.id, search_providers_count)
+    return NexusStatusResponse(
         profile_exists=readiness.profile_exists,
         criteria_exists=readiness.criteria_exists,
         providers_enabled_count=readiness.providers_enabled_count,
@@ -53,17 +53,17 @@ def get_agent_status(
     )
 
 
-@router.post("/search", response_model=AgentSearchResponse, dependencies=[Depends(_reject_user_id)])
-async def run_agent_search(
+@router.post("/search", response_model=NexusSearchResponse, dependencies=[Depends(_reject_user_id)])
+async def run_nexus_search(
     request: Request,
-    _payload: AgentEmptyRequest = Body(default=AgentEmptyRequest()),
+    _payload: NexusEmptyRequest = Body(default=NexusEmptyRequest()),
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
-) -> AgentSearchResponse:
-    outcome = await AgentService().search(
+) -> NexusSearchResponse:
+    outcome = await NexusService().search(
         session, principal.user.id, tuple(request.app.state.job_search_providers)
     )
-    return AgentSearchResponse(
+    return NexusSearchResponse(
         result=outcome.state,
         reason_code=outcome.reason_code,
         search=_search_response(outcome.result) if outcome.result is not None else None,
@@ -72,26 +72,26 @@ async def run_agent_search(
 
 @router.get(
     "/vacancies/{vacancy_id}/compatibility",
-    response_model=AgentCompatibilityResponse,
+    response_model=NexusCompatibilityResponse,
     dependencies=[Depends(_reject_user_id)],
 )
-def get_agent_compatibility(
+def get_nexus_compatibility(
     vacancy_id: UUID,
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
-) -> AgentCompatibilityResponse:
-    outcome = AgentService().compatibility(session, principal.user.id, vacancy_id)
+) -> NexusCompatibilityResponse:
+    outcome = NexusService().compatibility(session, principal.user.id, vacancy_id)
     if not outcome.vacancy_found:
         raise HTTPException(status_code=404, detail="Vaga não encontrada.")
     if outcome.result is None:
-        return AgentCompatibilityResponse(
-            result=AgentActivityResult.BLOCKED,
+        return NexusCompatibilityResponse(
+            result=NexusActivityResult.BLOCKED,
             reason_code=outcome.reason_code,
             compatibility=None,
         )
     # GET permanece somente leitura; o histórico append-only é reservado a POSTs.
-    return AgentCompatibilityResponse(
-        result=AgentActivityResult.SUCCESS,
+    return NexusCompatibilityResponse(
+        result=NexusActivityResult.SUCCESS,
         reason_code=None,
         compatibility=_compatibility_response(outcome.result),
     )
@@ -99,16 +99,16 @@ def get_agent_compatibility(
 
 @router.post(
     "/vacancies/{vacancy_id}/draft",
-    response_model=AgentDraftResponse,
+    response_model=NexusDraftResponse,
     dependencies=[Depends(_reject_user_id)],
 )
-def prepare_agent_draft(
+def prepare_nexus_draft(
     vacancy_id: UUID,
-    _payload: AgentEmptyRequest = Body(default=AgentEmptyRequest()),
+    _payload: NexusEmptyRequest = Body(default=NexusEmptyRequest()),
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
-) -> AgentDraftResponse | JSONResponse:
-    outcome = AgentService().prepare_draft(session, principal.user.id, vacancy_id)
+) -> NexusDraftResponse | JSONResponse:
+    outcome = NexusService().prepare_draft(session, principal.user.id, vacancy_id)
     if not outcome.vacancy_found:
         raise HTTPException(status_code=404, detail="Vaga não encontrada.")
     if outcome.draft is None:
@@ -117,7 +117,7 @@ def prepare_agent_draft(
             status_code=status_code,
             content={"result": outcome.state.value, "reason_code": outcome.reason_code.value},
         )
-    return AgentDraftResponse(
+    return NexusDraftResponse(
         result=outcome.state,
         reason_code=outcome.reason_code,
         draft=draft_response(outcome.draft),
@@ -126,23 +126,23 @@ def prepare_agent_draft(
 
 @router.get(
     "/activities",
-    response_model=AgentActivityListResponse,
+    response_model=NexusActivityListResponse,
     dependencies=[Depends(_reject_user_id)],
 )
-def list_agent_activities(
-    activity_type: AgentActivityType | None = None,
-    result: AgentActivityResult | None = None,
+def list_nexus_activities(
+    activity_type: NexusActivityType | None = None,
+    result: NexusActivityResult | None = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
-) -> AgentActivityListResponse:
-    activities = AgentActivityRepository().list_by_user(
+) -> NexusActivityListResponse:
+    activities = NexusActivityRepository().list_by_user(
         session, principal.user.id, activity_type=activity_type,
         result=result, offset=offset, limit=limit,
     )
-    return AgentActivityListResponse(
-        items=tuple(AgentActivityResponse(
+    return NexusActivityListResponse(
+        items=tuple(NexusActivityResponse(
             id=item.id, occurred_at=item.occurred_at, activity_type=item.activity_type,
             result=item.result, reason_code=item.reason_code, vacancy_id=item.vacancy_id,
             draft_id=item.draft_id, items_count=item.items_count,

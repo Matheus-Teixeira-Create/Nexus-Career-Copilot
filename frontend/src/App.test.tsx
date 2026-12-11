@@ -21,8 +21,8 @@ describe('sessão', () => {
       if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
       if (path === '/auth/login') { document.cookie = 'csrf_token=issued-csrf; path=/'; return json(200, user); }
       if (path === '/auth/logout') return json(204);
-      if (path === '/me/agent/status') return json(200, status);
-      if (path.startsWith('/me/agent/activities')) return json(200, { items: [], offset: 0, limit: 10 });
+      if (path === '/me/nexus/status') return json(200, status);
+      if (path.startsWith('/me/nexus/activities')) return json(200, { items: [], offset: 0, limit: 10 });
       return json(404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -34,7 +34,7 @@ describe('sessão', () => {
     await view.type(screen.getByLabelText('Senha'), 'senha-segura-de-teste');
     await view.click(screen.getByRole('button', { name: 'Entrar' }));
     expect(await screen.findByRole('heading', { name: 'Seu painel' })).toBeTruthy();
-    expect(await screen.findByText('Agente em espera: nenhum provedor de vagas configurado.')).toBeTruthy();
+    expect(await screen.findByText('Nexus em espera: nenhum provedor de vagas configurado.')).toBeTruthy();
     expect(screen.getByText('Nenhum provedor de vagas configurado')).toBeTruthy();
     const loginCall = fetchMock.mock.calls.find(([path]) => path === '/auth/login');
     expect(loginCall).toBeTruthy();
@@ -52,9 +52,9 @@ describe('sessão', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === '/auth/me') return json(200, user);
-      if (path === '/me/agent/status') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/me/nexus/status') return json(401, { detail: 'Autenticação necessária.' });
       if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
-      if (path.startsWith('/me/agent/activities')) return json(200, { items: [], offset: 0, limit: 10 });
+      if (path.startsWith('/me/nexus/activities')) return json(200, { items: [], offset: 0, limit: 10 });
       return json(404);
     });
     vi.stubGlobal('fetch', fetchMock);
