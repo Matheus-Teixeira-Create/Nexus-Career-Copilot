@@ -147,7 +147,7 @@ Use Conventional Commits nas próximas alterações, por exemplo, `feat: adicion
 
 ## Painel web
 
-O frontend em `frontend/` oferece um painel para perfil, critérios de busca, vagas, rascunhos, candidaturas e atividades. Ele usa a API existente e autenticação por cookies HttpOnly. Esta versão não oferece configurações do agente, atualizações em tempo real por WebSocket/SSE nem notificações. Consulte `frontend/README.md` para instalação, execução e limites do painel.
+O frontend em `frontend/` oferece um painel para perfil, critérios de busca, vagas, rascunhos, candidaturas e atividades. Ele usa a API existente e autenticação por cookies HttpOnly. Esta versão não oferece configurações do Nexus, atualizações em tempo real por WebSocket/SSE nem notificações. Consulte `frontend/README.md` para instalação, execução e limites do painel.
 
 Em produção, configure explicitamente `APP_ENV=production`, `AUTH_COOKIE_SECURE=true`, `JWT_SECRET_KEY` como Base64 URL-safe canônica de ao menos 32 bytes aleatórios e `DATABASE_URL` com PostgreSQL (`postgresql+psycopg://...`). Gere o segredo com CSPRNG (por exemplo, `secrets.token_urlsafe(48)`) e armazene-o em variável de ambiente ou gerenciador de segredos. A validação recusa formatos inválidos e padrões previsíveis conhecidos, mas não consegue provar a aleatoriedade ou entropia de um valor arbitrário. Não use credenciais no código nem em arquivos versionados.
 
@@ -211,16 +211,16 @@ O hist?rico ? append-only no servi?o e registra cria??o, transi??es e quais camp
 Excluir uma vaga referenciada ? bloqueado por `RESTRICT`, com erro controlado compartilhado com a prote??o dos rascunhos. Uma futura limpeza do cat?logo dever? arquivar vagas ou tratar candidaturas e rascunhos por pol?tica expl?cita. O downgrade da migration de candidaturas recusa remover tabelas quando houver registros; fa?a e valide backup recuper?vel antes de qualquer manuten??o destrutiva.
 
 
-## API do agente (Issue #10)
+## API do Nexus (Issue #10)
 
-A camada `/me/agent` consulta o estado de prontid?o, executa sob demanda a busca configurada, avalia compatibilidade no cat?logo e prepara rascunhos. Ela reutiliza os servi?os existentes de busca, compatibilidade e rascunhos; n?o mant?m uma identidade ou sess?o pr?pria. Toda a??o ocorre exclusivamente com a identidade autenticada do pr?prio usu?rio, e `user_id` fornecido pelo cliente ? rejeitado ou n?o aceito.
+A camada `/me/nexus` consulta o estado de prontidão, executa sob demanda a busca configurada, avalia compatibilidade no catálogo e prepara rascunhos. Ela reutiliza os serviços existentes de busca, compatibilidade e rascunhos; não mantém identidade nem sessão próprias. Todas as ações usam a identidade autenticada da pessoa, e qualquer `user_id` enviado pelo cliente é rejeitado.
 
-`GET /me/agent/status` informa se perfil e crit?rios existem, contagens pessoais de vagas salvas, rascunhos e candidaturas ativas, provedores habilitados, ?ltima atividade e c?digos fixos do que falta. Hoje o n?mero de provedores ? zero: sem fontes configuradas, `/me/agent/search` responde `blocked` com `no_providers_configured`, n?o cria vagas e n?o simula resultados. Sem crit?rios, informa `criteria_missing`.
+`GET /me/nexus/status` informa se há perfil e critérios, contagens pessoais de vagas salvas, rascunhos e candidaturas ativas, provedores habilitados, última atividade e códigos fixos do que falta. Atualmente não há provedor configurado: `/me/nexus/search` responde `blocked` com `no_providers_configured`, não cria vagas e não simula resultados. Sem critérios, informa `criteria_missing`.
 
-`GET /me/agent/vacancies/{vacancy_id}/compatibility` usa o perfil do usu?rio atual e o `CompatibilityService`. Se n?o houver perfil, responde `blocked` com `profile_missing`; vaga inexistente retorna `404`. O GET permanece somente leitura e n?o grava atividade, pois cada registro append-only alteraria o estado a cada consulta e deixaria de ser idempotente. Os tipos de atividade incluem `compatibility_analysis` para uma futura a??o n?o GET.
+`GET /me/nexus/vacancies/{vacancy_id}/compatibility` usa o perfil da pessoa autenticada e o `CompatibilityService`. Sem perfil, responde `blocked` com `profile_missing`; vaga inexistente retorna `404`. O GET é somente leitura e não grava atividade, preservando a idempotência.
 
-`POST /me/agent/vacancies/{vacancy_id}/draft` chama o servi?o existente de prepara??o, com suas valida??es de fatos e regras de regenera??o. Busca e prepara??o exigem CSRF. Nenhuma dessas rotas envia candidatura, executa modo autom?tico, agenda tarefas, inicia workers, envia notifica??es ou age em nome de outro usu?rio.
+`POST /me/nexus/vacancies/{vacancy_id}/draft` chama o serviço existente de preparação, com validação de fatos e regras de regeneração. Busca e preparação exigem CSRF. Essas rotas não enviam candidaturas, não executam tarefas automáticas, não iniciam workers e não agem em nome de outra pessoa.
 
-As atividades armazenam somente tipo, resultado, c?digo de motivo fixo, IDs opcionais e contadores num?ricos. N?o armazenam termos de busca, perfil, textos de rascunhos, observa??es ou resultado pessoal; n?o h? opera??es de edi??o ou exclus?o. A lista `GET /me/agent/activities` ? isolada por usu?rio, aceita filtros por tipo/resultado e pagina??o; o limite m?ximo ? 100 itens por p?gina (padr?o 50). Atividades permanecem quando uma vaga ou rascunho ? removido, com a refer?ncia definida como nula; s?o removidas em cascata somente com a exclus?o do usu?rio.
+As atividades armazenam apenas tipo, resultado, código de motivo fixo, IDs opcionais e contadores. Não armazenam termos de busca, perfil, textos de rascunhos ou observações. A lista `GET /me/nexus/activities` é isolada por usuário, aceita filtros e paginação; o limite é 100 itens por página, com padrão de 50.
 
-**Limita??o de uso:** n?o existe rate limiting por usu?rio nas rotas de busca e prepara??o de rascunhos. O rate limiter atual protege cadastro e login, n?o estas a??es potencialmente custosas. Antes de habilitar provedores ou operar com tr?fego p?blico, implemente e valide limites por usu?rio e um armazenamento compartilhado apropriado. Nesta etapa, nenhum provedor est? habilitado e n?o foi adicionada infraestrutura de rate limiting.
+**Limitação de uso:** ainda não há rate limit por usuário nas rotas de busca e preparação de rascunhos. O rate limiter atual protege cadastro e login. Antes de habilitar provedores ou operar com tráfego público, implemente limites por usuário e armazenamento compartilhado apropriado. Nenhum provedor está habilitado nesta etapa.

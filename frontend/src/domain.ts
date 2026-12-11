@@ -1,6 +1,6 @@
 export type User = { id: string; email: string; created_at: string };
 
-export type AgentStatus = {
+export type NexusStatus = {
   profile_exists: boolean;
   criteria_exists: boolean;
   providers_enabled_count: number;
@@ -11,7 +11,7 @@ export type AgentStatus = {
   missing_codes: string[];
 };
 
-export type AgentActivity = {
+export type NexusActivity = {
   id: string;
   occurred_at: string;
   activity_type: 'job_search' | 'compatibility_analysis' | 'draft_prepared';
@@ -123,7 +123,7 @@ export const TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
   rejected: [], cancelled: [],
 };
 
-export function activityLabel(activity: AgentActivity): string {
+export function activityLabel(activity: NexusActivity): string {
   const kind = { job_search: 'Busca de vagas', compatibility_analysis: 'Análise de compatibilidade', draft_prepared: 'Rascunho preparado' }[activity.activity_type];
   const result = { success: 'concluída', failed: 'com falha', blocked: 'em espera' }[activity.result];
   const reason = activity.reason_code ? MISSING_LABELS[activity.reason_code] : undefined;

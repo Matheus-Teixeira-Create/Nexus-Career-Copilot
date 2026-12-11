@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { endpoints } from './api';
-import type { AgentActivity, AgentStatus } from './domain';
+import type { NexusActivity, NexusStatus } from './domain';
 
-export type DashboardSnapshot = { status: AgentStatus; activities: AgentActivity[] };
+export type DashboardSnapshot = { status: NexusStatus; activities: NexusActivity[] };
 export function useDashboardPolling() {
   const [data, setData] = useState<DashboardSnapshot | null>(null);
   const [loading, setLoading] = useState(true);

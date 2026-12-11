@@ -334,7 +334,7 @@ function Shell() {
 
   const reduceMotion = usePrefersReducedMotion();
 
-  const avatarStorageKey = user ? `linkedin-ai-agent:avatar:${user.id}` : null;
+  const avatarStorageKey = user ? `nexus-career-copilot:avatar:${user.id}` : null;
 
 
 

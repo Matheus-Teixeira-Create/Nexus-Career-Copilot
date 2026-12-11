@@ -24,7 +24,7 @@ describe('dashboard', () => {
   it('mostra ausência de provedores e contagens fornecidas pela API', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/status') ? json(200, { ...readyStatus, providers_enabled_count: 0, saved_vacancies_count: 0, drafts_count: 0, active_applications_count: 0 }) : json(200, { items: [], offset: 0, limit: 10 })));
     render(<MemoryRouter><DashboardPage/></MemoryRouter>);
-    expect(await screen.findByText('Agente em espera: nenhum provedor de vagas configurado.')).toBeTruthy();
+    expect(await screen.findByText('Nexus em espera: nenhum provedor de vagas configurado.')).toBeTruthy();
     expect(screen.getAllByLabelText('0')).toHaveLength(3);
   });
 

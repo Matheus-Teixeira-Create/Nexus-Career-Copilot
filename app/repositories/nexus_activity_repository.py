@@ -1,4 +1,4 @@
-"""Persistência append-only de atividades e consultas de prontidão do agente."""
+"""Persistência append-only de atividades e consultas de prontidão do Nexus."""
 
 from datetime import datetime, timezone
 from uuid import UUID
@@ -7,26 +7,26 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
-    AgentActivityORM,
+    NexusActivityORM,
     ApplicationDraftORM,
     ApplicationORM,
     ProfessionalProfileORM,
     SavedJobORM,
     SearchCriteriaORM,
 )
-from app.models.agent_activity import (
-    AgentActivity,
-    AgentActivityReason,
-    AgentActivityResult,
-    AgentActivityType,
+from app.models.nexus_activity import (
+    NexusActivity,
+    NexusActivityReason,
+    NexusActivityResult,
+    NexusActivityType,
 )
 
 
-class AgentActivityRepository:
+class NexusActivityRepository:
     """Oferece inserção e leitura; deliberadamente não implementa update/delete."""
 
-    def add(self, session: Session, activity: AgentActivity) -> AgentActivity:
-        row = AgentActivityORM(
+    def add(self, session: Session, activity: NexusActivity) -> NexusActivity:
+        row = NexusActivityORM(
             id=activity.id, user_id=activity.user_id, occurred_at=activity.occurred_at,
             activity_type=activity.activity_type.value, result=activity.result.value,
             reason_code=activity.reason_code.value if activity.reason_code else None,
@@ -42,27 +42,27 @@ class AgentActivityRepository:
         session: Session,
         user_id: UUID,
         *,
-        activity_type: AgentActivityType | None = None,
-        result: AgentActivityResult | None = None,
+        activity_type: NexusActivityType | None = None,
+        result: NexusActivityResult | None = None,
         offset: int = 0,
         limit: int = 50,
-    ) -> tuple[AgentActivity, ...]:
-        statement = select(AgentActivityORM).where(AgentActivityORM.user_id == user_id)
+    ) -> tuple[NexusActivity, ...]:
+        statement = select(NexusActivityORM).where(NexusActivityORM.user_id == user_id)
         if activity_type is not None:
-            statement = statement.where(AgentActivityORM.activity_type == activity_type.value)
+            statement = statement.where(NexusActivityORM.activity_type == activity_type.value)
         if result is not None:
-            statement = statement.where(AgentActivityORM.result == result.value)
+            statement = statement.where(NexusActivityORM.result == result.value)
         rows = session.scalars(
-            statement.order_by(AgentActivityORM.occurred_at.desc(), AgentActivityORM.id.desc())
+            statement.order_by(NexusActivityORM.occurred_at.desc(), NexusActivityORM.id.desc())
             .offset(offset).limit(limit)
         ).all()
         return tuple(self._to_domain(row) for row in rows)
 
     def latest_at(self, session: Session, user_id: UUID) -> datetime | None:
         value = session.scalar(
-            select(AgentActivityORM.occurred_at)
-            .where(AgentActivityORM.user_id == user_id)
-            .order_by(AgentActivityORM.occurred_at.desc(), AgentActivityORM.id.desc())
+            select(NexusActivityORM.occurred_at)
+            .where(NexusActivityORM.user_id == user_id)
+            .order_by(NexusActivityORM.occurred_at.desc(), NexusActivityORM.id.desc())
             .limit(1)
         )
         if value is None:
@@ -100,14 +100,14 @@ class AgentActivityRepository:
         }
 
     @staticmethod
-    def _to_domain(row: AgentActivityORM) -> AgentActivity:
+    def _to_domain(row: NexusActivityORM) -> NexusActivity:
         occurred_at = row.occurred_at
         if occurred_at.tzinfo is None:
             occurred_at = occurred_at.replace(tzinfo=timezone.utc)
-        return AgentActivity(
+        return NexusActivity(
             id=row.id, user_id=row.user_id, occurred_at=occurred_at,
-            activity_type=AgentActivityType(row.activity_type),
-            result=AgentActivityResult(row.result),
-            reason_code=AgentActivityReason(row.reason_code) if row.reason_code else None,
+            activity_type=NexusActivityType(row.activity_type),
+            result=NexusActivityResult(row.result),
+            reason_code=NexusActivityReason(row.reason_code) if row.reason_code else None,
             vacancy_id=row.vacancy_id, draft_id=row.draft_id, items_count=row.items_count,
         )

@@ -32,9 +32,9 @@ def test_from_env_uses_safe_defaults() -> None:
     assert settings.log_level == "INFO"
     assert settings.ai_provider is None
     assert settings.ai_api_key is None
-    assert settings.linkedin_client_id is None
-    assert settings.linkedin_client_secret is None
-    assert settings.linkedin_redirect_uri is None
+    assert settings.nexus_client_id is None
+    assert settings.nexus_client_secret is None
+    assert settings.nexus_redirect_uri is None
     assert settings.database_url is None
     assert settings.app_env == "development"
     settings.validate_environment()
@@ -66,7 +66,7 @@ def test_from_env_trims_values_and_normalizes_log_level() -> None:
             "APP_ENV": " staging ",
             "LOG_LEVEL": " debug ",
             "AI_PROVIDER": " local-model ",
-            "LINKEDIN_CLIENT_ID": " client-id ",
+            "NEXUS_CLIENT_ID": " client-id ",
             "DATABASE_URL": " postgresql+psycopg://local:secret@localhost/app ",
         }
     )
@@ -74,7 +74,7 @@ def test_from_env_trims_values_and_normalizes_log_level() -> None:
     assert settings.app_env == "staging"
     assert settings.log_level == "DEBUG"
     assert settings.ai_provider == "local-model"
-    assert settings.linkedin_client_id == "client-id"
+    assert settings.nexus_client_id == "client-id"
     assert settings.database_url == "postgresql+psycopg://local:secret@localhost/app"
 
 
@@ -85,9 +85,9 @@ def test_from_env_treats_blank_values_as_unset() -> None:
             "LOG_LEVEL": "",
             "AI_PROVIDER": "  ",
             "AI_API_KEY": "",
-            "LINKEDIN_CLIENT_ID": "",
-            "LINKEDIN_CLIENT_SECRET": " ",
-            "LINKEDIN_REDIRECT_URI": "",
+            "NEXUS_CLIENT_ID": "",
+            "NEXUS_CLIENT_SECRET": " ",
+            "NEXUS_REDIRECT_URI": "",
             "DATABASE_URL": " ",
         }
     )
@@ -96,9 +96,9 @@ def test_from_env_treats_blank_values_as_unset() -> None:
     assert settings.log_level == "INFO"
     assert settings.ai_provider is None
     assert settings.ai_api_key is None
-    assert settings.linkedin_client_id is None
-    assert settings.linkedin_client_secret is None
-    assert settings.linkedin_redirect_uri is None
+    assert settings.nexus_client_id is None
+    assert settings.nexus_client_secret is None
+    assert settings.nexus_redirect_uri is None
     assert settings.database_url is None
 
 
@@ -239,13 +239,13 @@ def test_secret_values_are_not_in_settings_repr() -> None:
         {
             "APP_ENV": "development",
             "AI_API_KEY": "ai-secret-value",
-            "LINKEDIN_CLIENT_SECRET": "linkedin-secret-value",
+            "NEXUS_CLIENT_SECRET": "nexus-secret-value",
             "DATABASE_URL": "postgresql+psycopg://user:db-secret@localhost/app",
         }
     )
 
     assert "ai-secret-value" not in repr(settings)
-    assert "linkedin-secret-value" not in repr(settings)
+    assert "nexus-secret-value" not in repr(settings)
     assert "db-secret" not in repr(settings)
 
 
