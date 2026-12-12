@@ -67,7 +67,7 @@ python -m pytest
 
 O módulo de configurações lê variáveis do ambiente do processo. `APP_ENV` é obrigatório e aceita `development`, `test`, `staging` ou `production`; ausência ou valor desconhecido impede a inicialização. Use `.env.example` como referência local e disponibilize os valores ao processo pelo ambiente de desenvolvimento; a aplicação não interpreta arquivos `.env` diretamente.
 
-Para preparar o backend e o painel juntos no Windows com PowerShell, siga [docs/ambiente-local.md](docs/ambiente-local.md).
+Para preparar o backend e o painel juntos no Windows com PowerShell, siga [docs/ambiente-local.md](docs/ambiente-local.md). O ambiente local usa SQLite em `nexus-dev.sqlite3`, arquivo ignorado pelo Git.
 
 ## Banco de dados e migrations
 
@@ -92,7 +92,7 @@ $env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48)
 
 A validação confere o formato, o tamanho decodificado e padrões previsíveis simples, mas não consegue provar a entropia da chave. Gere-a com um gerador criptográfico e armazene-a somente em variável de ambiente ou gerenciador de segredos. A aplicação não cria uma chave padrão.
 
-Em HTTP local, mantenha a chave apenas no ambiente do terminal e use `AUTH_COOKIE_SECURE=false`; em produção mantenha `AUTH_COOKIE_SECURE=true`. `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; o último exige cookies `Secure`. `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` também podem ser ajustados pelo ambiente. O arquivo `.env.example` documenta os nomes, mas a aplicação não lê arquivos `.env` diretamente.
+Em HTTP local, mantenha a chave apenas no ambiente do terminal e use `AUTH_COOKIE_SECURE=false`; em produção mantenha `AUTH_COOKIE_SECURE=true`. `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; o último exige cookies `Secure`. `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` também podem ser ajustados pelo ambiente. `NEXUS_CLIENT_ID`, `NEXUS_CLIENT_SECRET` e `NEXUS_REDIRECT_URI` são os nomes atuais das configurações opcionais do cliente Nexus; configurá-los não habilita um provedor automaticamente. O arquivo `.env.example` documenta os nomes, mas a aplicação não lê arquivos `.env` diretamente.
 
 Para iniciar a API localmente, depois de preparar o banco e aplicar as migrations:
 
