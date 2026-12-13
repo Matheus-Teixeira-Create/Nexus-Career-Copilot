@@ -196,7 +196,9 @@ def create_app(
 
         response.headers[_REQUEST_ID_HEADER] = request_id
 
-        metrics.increment(request.url.path, response.status_code)
+        route = request.scope.get("route")
+        route_path = route.path if route is not None else "nao-encontrada"
+        metrics.increment(route_path, response.status_code)
 
         return response
 
