@@ -55,4 +55,17 @@ describe('cliente HTTP', () => {
     expect(local).not.toHaveBeenCalled();
     expect(session).not.toHaveBeenCalled();
   });
+
+  it('informa claramente o limite excedido (429) e não tenta novamente em loop', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      response(429, { detail: 'Limite de buscas por hora atingido. Tente novamente mais tarde.' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api('/me/nexus/search', { method: 'POST' })).rejects.toMatchObject({
+      status: 429,
+      message: 'Muitas tentativas. Aguarde um pouco e tente novamente.',
+    });
+    // Sem tentativa automática de repetição: fetch é chamado apenas uma vez.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

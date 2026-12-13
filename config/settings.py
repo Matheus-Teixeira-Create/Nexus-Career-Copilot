@@ -116,6 +116,10 @@ class Settings:
     jwt_audience: str = "nexus-career-copilot-client"
     access_token_ttl_minutes: int = 15
     refresh_token_ttl_days: int = 14
+    search_rate_limit_maximum: int = 10
+    search_rate_limit_window_seconds: int = 60 * 60
+    draft_rate_limit_maximum: int = 10
+    draft_rate_limit_window_seconds: int = 60 * 60
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = "lax"
     trusted_proxies: list[str] = field(default_factory=list)
@@ -210,6 +214,10 @@ class Settings:
             jwt_audience=jwt_audience,
             access_token_ttl_minutes=positive_integer("ACCESS_TOKEN_TTL_MINUTES", 15),
             refresh_token_ttl_days=positive_integer("REFRESH_TOKEN_TTL_DAYS", 14),
+            search_rate_limit_maximum=positive_integer("SEARCH_RATE_LIMIT_MAXIMUM", 10),
+            search_rate_limit_window_seconds=positive_integer("SEARCH_RATE_LIMIT_WINDOW_SECONDS", 60 * 60),
+            draft_rate_limit_maximum=positive_integer("DRAFT_RATE_LIMIT_MAXIMUM", 10),
+            draft_rate_limit_window_seconds=positive_integer("DRAFT_RATE_LIMIT_WINDOW_SECONDS", 60 * 60),
             auth_cookie_secure=cookie_secure,
             auth_cookie_samesite=same_site,
             trusted_proxies=trusted_proxies,

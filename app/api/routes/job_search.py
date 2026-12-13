@@ -119,6 +119,21 @@ async def search_jobs(
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
 ) -> JobSearchResponse:
+    limiter = getattr(request.app.state, "usage_rate_limiter", None)
+    if limiter is not None:
+        try:
+            retry_after = limiter.check("search", principal.user.id)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Serviço indisponível.",
+            )
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Limite de buscas por hora atingido. Tente novamente mais tarde.",
+                headers={"Retry-After": str(retry_after)},
+            )
     criteria, profile = _current_inputs(session, principal.user.id)
     providers = request.app.state.job_search_providers
     result = await JobSearchService(providers).search(session, criteria, profile)
