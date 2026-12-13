@@ -1,4 +1,4 @@
-# Nexus Career Copilot
+﻿# Nexus Career Copilot
 
 O Nexus Career Copilot é uma plataforma multiusuário de apoio à busca de vagas e preparação de candidaturas, planejada para operar na nuvem e integrar diferentes provedores somente quando houver autorização. O LinkedIn é uma das plataformas de interesse, sem presumir acesso a APIs privadas ou permissões especiais.
 
@@ -93,6 +93,7 @@ $env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48)
 A validação confere o formato, o tamanho decodificado e padrões previsíveis simples, mas não consegue provar a entropia da chave. Gere-a com um gerador criptográfico e armazene-a somente em variável de ambiente ou gerenciador de segredos. A aplicação não cria uma chave padrão.
 
 Em HTTP local, mantenha a chave apenas no ambiente do terminal e use `AUTH_COOKIE_SECURE=false`; em produção mantenha `AUTH_COOKIE_SECURE=true`. `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; o último exige cookies `Secure`. `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` também podem ser ajustados pelo ambiente. `NEXUS_CLIENT_ID`, `NEXUS_CLIENT_SECRET` e `NEXUS_REDIRECT_URI` são os nomes atuais das configurações opcionais do cliente Nexus; configurá-los não habilita um provedor automaticamente. O arquivo `.env.example` documenta os nomes, mas a aplicação não lê arquivos `.env` diretamente.
+- `TRUSTED_PROXIES` lista de IPs/CIDRs separados por vírgula cujos proxies são confiáveis; quando vazio (padrão), o cabeçalho `X-Forwarded-For` enviado pelo cliente é ignorado e usa-se o peer da conexão direta.
 
 Para iniciar a API localmente, depois de preparar o banco e aplicar as migrations:
 
@@ -138,6 +139,37 @@ O orquestrador aplica `max_results_per_search` como limite dos resultados que pr
 - Integre somente fontes e fluxos de candidatura expressamente autorizados para o uso pretendido; não presuma acesso a APIs privadas ou programas de parceiros.
 - Nunca use scraping, robôs de navegador ou mecanismos para contornar limites e proteções das plataformas.
 - Envio automático futuro exigirá autorização da integração, opção explícita do usuário, limites configurados e histórico auditável.
+
+## Monitoramento e observabilidade
+
+A API expõe dois endpoints de saúde sem autenticação:
+
+| Endpoint | Propósito | Resposta de sucesso |
+| --- | --- | --- |
+| `GET /health/live` | Confirma que o processo está ativo. | `{"status": "live"}` HTTP 200 |
+| `GET /health/ready` | Confirma que o processo está pronto, incluindo consulta simples ao banco. | `{"status": "ready"}` HTTP 200 |
+
+Quando o banco está indisponível, `/health/ready` responde HTTP 503 com mensagem genérica (`"Serviço indisponível."`) e um `request_id` de correlação, sem expor versões, caminhos, nomes de tabela nem mensagens de erro internas.
+
+### Identificador de requisição
+
+Toda requisição recebe um identificador de correlação:
+
+- Se o cliente enviar `X-Request-ID` com formato válido (apenas letras, números e hífen, até 64 caracteres), esse valor é usado.
+- Caso contrário, um novo identificador é gerado pelo servidor.
+- O identificador é devolvido no cabeçalho de resposta `X-Request-ID`.
+- Ele é incluído nos logs internos de erro (exceções não tratadas, falhas do rate limiter, falhas ASGI), permitindo correlar resposta e log sem expor dados pessoais.
+- Nenhum corpo de requisição, senha, token ou e-mail é gravado nos logs.
+
+### Contadores internos
+
+A aplicação mantém contadores simples em memória, por rota e por classe de status HTTP (2xx, 4xx, 5xx). Eles são internos e não possuem endpoint público exposto.
+
+### Rate limiting e IP do cliente
+
+O IP do cliente vem do peer da conexão ASGI. O cabeçalho `X-Forwarded-For` enviado pelo cliente só é considerado quando o peer direto está em `TRUSTED_PROXIES`. Nesse caso, percorre-se a lista de IPs do cabeçalho da direita para a esquerda, ignorando proxies confiáveis, e usa-se o último IP que não é de proxy confiável. Nunca se usa o primeiro IP da lista.
+
+Falhas no armazenamento de rate limiting fazem a autenticação falhar fechada (HTTP 503 genérico), sem expor detalhes internos.
 
 ## Desenvolvimento
 

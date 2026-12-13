@@ -4,12 +4,14 @@ from contextlib import asynccontextmanager
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 from typing import AsyncIterator, Sequence
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from starlette.types import Message, Receive, Scope, Send
 
 from app.api.routes.auth import router as auth_router
@@ -25,6 +27,7 @@ from app.security.rate_limiting import (
     AuthenticationRateLimiter,
     InMemoryRateLimitStore,
     RateLimitStore,
+    SqlAlchemyRateLimitStore,
 )
 from app.providers.job_search import JobSearchProvider
 from app.services.job_search_service import JobSearchService
@@ -32,6 +35,23 @@ from config.settings import Settings, SettingsError
 
 
 _logger = logging.getLogger(__name__)
+
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{1,64}\Z")
+_REQUEST_ID_HEADER = "X-Request-ID"
+
+
+class _RouteMetrics:
+    """Contadores internos por rota e classe de status (2xx, 4xx, 5xx)."""
+
+    def __init__(self) -> None:
+        self._counts: dict[tuple[str, str], int] = {}
+
+    def increment(self, route: str, status_code: int) -> None:
+        key = (route, f"{status_code // 100}xx")
+        self._counts[key] = self._counts.get(key, 0) + 1
+
+    def snapshot(self) -> dict[str, int]:
+        return dict(self._counts)
 
 
 class SafeFastAPI(FastAPI):
@@ -99,10 +119,24 @@ def create_app(
     if app_settings.app_env.casefold() == "production":
         app_settings.validate_authentication()
     app_settings.validate_database(production=app_settings.app_env.casefold() == "production")
+
+    engine = None
+    session_factory = None
+    if app_settings.database_url:
+        engine = create_database_engine(app_settings.database_url, pool_pre_ping=True)
+        session_factory = create_session_factory(engine)
+
+    if rate_limit_store is None:
+        if session_factory is not None:
+            rate_limit_store = SqlAlchemyRateLimitStore(session_factory)
+        else:
+            rate_limit_store = InMemoryRateLimitStore()
+
     if app_settings.app_env.casefold() == "production":
-        raise SettingsError(
-            "Produção está bloqueada até existir um armazenamento compartilhado de rate limiting concreto e validado."
-        )
+        if rate_limit_store is not None and not isinstance(rate_limit_store, SqlAlchemyRateLimitStore):
+            raise SettingsError(
+                "Produção exige um armazenamento de rate limiting persistente no banco relacional."
+            )
 
     fingerprint_source = (
         app_settings.jwt_secret_key.encode("utf-8")
@@ -113,9 +147,10 @@ def create_app(
         fingerprint_source, b"nexus-career-copilot:auth-rate-limit:v1", hashlib.sha256
     ).digest()
     auth_rate_limiter = AuthenticationRateLimiter(
-        rate_limit_store if rate_limit_store is not None else InMemoryRateLimitStore(),
+        rate_limit_store,
         policy=rate_limit_policy,
         fingerprint_key=fingerprint_key,
+        trusted_proxies=app_settings.trusted_proxies,
     )
     configured_job_providers = tuple(job_search_providers)
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
@@ -123,11 +158,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        engine = None
-        application.state.session_factory = None
-        if app_settings.database_url:
-            engine = create_database_engine(app_settings.database_url, pool_pre_ping=True)
-            application.state.session_factory = create_session_factory(engine)
+        application.state.session_factory = session_factory
         try:
             yield
         finally:
@@ -151,6 +182,57 @@ def create_app(
     application.include_router(applications_router)
     application.include_router(nexus_router)
 
+    metrics = _RouteMetrics()
+    application.state.metrics = metrics
+
+    @application.middleware("http")
+    async def _request_id_and_metrics(request: Request, call_next):
+        request_id = request.headers.get(_REQUEST_ID_HEADER)
+        if not request_id or not _REQUEST_ID_PATTERN.fullmatch(request_id):
+            request_id = secrets.token_hex(32)
+        request.state.request_id = request_id
+
+        response = await call_next(request)
+
+        response.headers[_REQUEST_ID_HEADER] = request_id
+
+        route = request.scope.get("route")
+        route_path = route.path if route is not None else "nao-encontrada"
+        metrics.increment(route_path, response.status_code)
+
+        return response
+
+    @application.get("/health/live", tags=["monitoramento"])
+    async def health_live() -> dict[str, str]:
+        """Indica que o processo está ativo."""
+        return {"status": "live"}
+
+    @application.get("/health/ready", tags=["monitoramento"])
+    async def health_ready(request: Request) -> JSONResponse:
+        """Indica que o processo está pronto, incluindo acesso ao banco."""
+        request_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
+        session_factory = getattr(application.state, "session_factory", None)
+        if session_factory is None:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "Serviço indisponível.",
+                    "request_id": request_id,
+                },
+            )
+        try:
+            with session_factory() as session:
+                session.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "Serviço indisponível.",
+                    "request_id": request_id,
+                },
+            )
+        return {"status": "ready"}
+
     @application.exception_handler(RequestValidationError)
     async def sanitized_validation_error(
         _request: Request, _error: RequestValidationError
@@ -162,11 +244,16 @@ def create_app(
         )
 
     @application.exception_handler(Exception)
-    async def sanitized_internal_error(_request: Request, error: Exception) -> JSONResponse:
+    async def sanitized_internal_error(request: Request, error: Exception) -> JSONResponse:
         # A exceção pode carregar SQL, parâmetros ou dados enviados pelo usuário.
         # O identificador correlaciona o log e a resposta sem expor a exceção.
-        error_id = secrets.token_hex(8)
-        _logger.error("Falha interna da API (id=%s, tipo=%s).", error_id, type(error).__name__)
+        error_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
+        _logger.error(
+            "Falha interna da API (id=%s, tipo=%s, request_id=%s).",
+            error_id,
+            type(error).__name__,
+            error_id,
+        )
         return JSONResponse(
             status_code=500,
             content={

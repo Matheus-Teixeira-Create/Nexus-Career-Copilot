@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     JSON,
     Numeric,
     String,
@@ -647,3 +648,22 @@ class NexusActivityORM(Base):
     items_count: Mapped[int | None] = mapped_column()
 
     user: Mapped[UserORM] = relationship(back_populates="nexus_activities")
+
+
+class RateLimitEventORM(Base):
+    """Contagem atômica de eventos de rate limiting por chave e janela."""
+
+    __tablename__ = "rate_limit_events"
+    __table_args__ = (
+        UniqueConstraint("key", "window_end", name="uq_rate_limit_events_key_window"),
+        Index("ix_rate_limit_events_key", "key"),
+        Index("ix_rate_limit_events_window_end", "window_end"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    key: Mapped[str] = mapped_column(String(512), nullable=False)
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
