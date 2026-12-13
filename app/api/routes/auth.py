@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 import logging
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -82,7 +83,12 @@ def _enforce_rate_limit(request: Request, action: str, email: str) -> None:
         retry_after = request.app.state.auth_rate_limiter.check(action, effective_ip, email)
     except Exception as error:
         # Uma falha do armazenamento nunca libera a tentativa de autenticação.
-        _logger.error("Rate limiter indisponível (tipo=%s).", type(error).__name__)
+        request_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
+        _logger.error(
+            "Rate limiter indisponível (tipo=%s, request_id=%s).",
+            type(error).__name__,
+            request_id,
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Proteção temporariamente indisponível. Tente novamente mais tarde.",

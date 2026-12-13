@@ -140,6 +140,37 @@ O orquestrador aplica `max_results_per_search` como limite dos resultados que pr
 - Nunca use scraping, robôs de navegador ou mecanismos para contornar limites e proteções das plataformas.
 - Envio automático futuro exigirá autorização da integração, opção explícita do usuário, limites configurados e histórico auditável.
 
+## Monitoramento e observabilidade
+
+A API expõe dois endpoints de saúde sem autenticação:
+
+| Endpoint | Propósito | Resposta de sucesso |
+| --- | --- | --- |
+| `GET /health/live` | Confirma que o processo está ativo. | `{"status": "live"}` HTTP 200 |
+| `GET /health/ready` | Confirma que o processo está pronto, incluindo consulta simples ao banco. | `{"status": "ready"}` HTTP 200 |
+
+Quando o banco está indisponível, `/health/ready` responde HTTP 503 com mensagem genérica (`"Serviço indisponível."`) e um `request_id` de correlação, sem expor versões, caminhos, nomes de tabela nem mensagens de erro internas.
+
+### Identificador de requisição
+
+Toda requisição recebe um identificador de correlação:
+
+- Se o cliente enviar `X-Request-ID` com formato válido (apenas letras, números e hífen, até 64 caracteres), esse valor é usado.
+- Caso contrário, um novo identificador é gerado pelo servidor.
+- O identificador é devolvido no cabeçalho de resposta `X-Request-ID`.
+- Ele é incluído nos logs internos de erro (exceções não tratadas, falhas do rate limiter, falhas ASGI), permitindo correlar resposta e log sem expor dados pessoais.
+- Nenhum corpo de requisição, senha, token ou e-mail é gravado nos logs.
+
+### Contadores internos
+
+A aplicação mantém contadores simples em memória, por rota e por classe de status HTTP (2xx, 4xx, 5xx). Eles são internos e não possuem endpoint público exposto.
+
+### Rate limiting e IP do cliente
+
+O IP do cliente vem do peer da conexão ASGI. O cabeçalho `X-Forwarded-For` enviado pelo cliente só é considerado quando o peer direto está em `TRUSTED_PROXIES`. Nesse caso, percorre-se a lista de IPs do cabeçalho da direita para a esquerda, ignorando proxies confiáveis, e usa-se o último IP que não é de proxy confiável. Nunca se usa o primeiro IP da lista.
+
+Falhas no armazenamento de rate limiting fazem a autenticação falhar fechada (HTTP 503 genérico), sem expor detalhes internos.
+
 ## Desenvolvimento
 
 Execute os testes unitários com `python -m pytest`. Pytest é uma dependência exclusiva de desenvolvimento, declarada em `requirements-dev.txt`; as dependências de execução permanecem separadas em `requirements.txt`.

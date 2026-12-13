@@ -102,8 +102,15 @@ def test_resolve_client_ip_uses_forwarded_for_only_for_trusted_proxy() -> None:
         InMemoryRateLimitStore(),
         trusted_proxies=["203.0.113.1/32", "10.0.0.0/8"],
     )
-    assert limiter.resolve_client_ip("203.0.113.1", "10.0.0.5") == "10.0.0.5"
+    assert limiter.resolve_client_ip("203.0.113.1", "10.0.0.5") == "203.0.113.1"
     assert limiter.resolve_client_ip("10.0.0.50", "203.0.113.99") == "203.0.113.99"
+
+    # Vários IPs: percorre da direita para a esquerda, ignora confiáveis,
+    # retorna o último não confiável (o do cliente, à esquerda)
+    assert (
+        limiter.resolve_client_ip("203.0.113.1", "1.2.3.4, 10.0.0.1, 10.0.0.2")
+        == "1.2.3.4"
+    )
 
 
 def test_resolve_client_ip_ignores_forwarded_for_without_trusted_proxies() -> None:

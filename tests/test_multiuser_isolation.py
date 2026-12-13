@@ -291,7 +291,7 @@ def test_internal_error_response_and_log_do_not_expose_personal_data(
 
     assert response.status_code == 500
     assert response.json()["detail"] == "Não foi possível processar a requisição."
-    assert len(response.json()["request_id"]) == 16
+    assert len(response.json()["request_id"]) == 64
     assert "e-mail privado" not in response.text
     assert "e-mail privado" not in caplog.text
     safe_client.close()

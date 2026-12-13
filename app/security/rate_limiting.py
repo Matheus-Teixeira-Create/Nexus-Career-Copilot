@@ -186,6 +186,9 @@ class AuthenticationRateLimiter:
 
         Quando não há proxies confiáveis configurados (padrão) ou o peer direto não
         é um deles, o cabeçalho X-Forwarded-For enviado pelo cliente é ignorado.
+        Com X-Forwarded-For contendo vários IPs, percorre da direita para a esquerda,
+        ignora proxies confiáveis e usa o último IP que não é de proxy confiável;
+        nunca usa o primeiro IP da lista.
         """
         if not self._trusted_proxies or forwarded_for is None:
             return client_ip
@@ -194,12 +197,16 @@ class AuthenticationRateLimiter:
         except ValueError:
             return client_ip
         if any(peer in network for network in self._trusted_proxies):
-            first_hop = forwarded_for.split(",")[0].strip()
-            try:
-                ipaddress.ip_address(first_hop)
-                return first_hop
-            except ValueError:
-                return client_ip
+            hops = [hop.strip() for hop in forwarded_for.split(",")]
+            for hop in reversed(hops):
+                try:
+                    hop_address = ipaddress.ip_address(hop)
+                except ValueError:
+                    continue
+                if any(hop_address in network for network in self._trusted_proxies):
+                    continue
+                return hop
+            return client_ip
         return client_ip
 
 
