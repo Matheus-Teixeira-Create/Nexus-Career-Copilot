@@ -25,6 +25,7 @@ from app.security.rate_limiting import (
     AuthenticationRateLimiter,
     InMemoryRateLimitStore,
     RateLimitStore,
+    SqlAlchemyRateLimitStore,
 )
 from app.providers.job_search import JobSearchProvider
 from app.services.job_search_service import JobSearchService
@@ -99,10 +100,24 @@ def create_app(
     if app_settings.app_env.casefold() == "production":
         app_settings.validate_authentication()
     app_settings.validate_database(production=app_settings.app_env.casefold() == "production")
+
+    engine = None
+    session_factory = None
+    if app_settings.database_url:
+        engine = create_database_engine(app_settings.database_url, pool_pre_ping=True)
+        session_factory = create_session_factory(engine)
+
+    if rate_limit_store is None:
+        if session_factory is not None:
+            rate_limit_store = SqlAlchemyRateLimitStore(session_factory)
+        else:
+            rate_limit_store = InMemoryRateLimitStore()
+
     if app_settings.app_env.casefold() == "production":
-        raise SettingsError(
-            "Produção está bloqueada até existir um armazenamento compartilhado de rate limiting concreto e validado."
-        )
+        if rate_limit_store is not None and not isinstance(rate_limit_store, SqlAlchemyRateLimitStore):
+            raise SettingsError(
+                "Produção exige um armazenamento de rate limiting persistente no banco relacional."
+            )
 
     fingerprint_source = (
         app_settings.jwt_secret_key.encode("utf-8")
@@ -113,9 +128,10 @@ def create_app(
         fingerprint_source, b"nexus-career-copilot:auth-rate-limit:v1", hashlib.sha256
     ).digest()
     auth_rate_limiter = AuthenticationRateLimiter(
-        rate_limit_store if rate_limit_store is not None else InMemoryRateLimitStore(),
+        rate_limit_store,
         policy=rate_limit_policy,
         fingerprint_key=fingerprint_key,
+        trusted_proxies=app_settings.trusted_proxies,
     )
     configured_job_providers = tuple(job_search_providers)
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
@@ -123,11 +139,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        engine = None
-        application.state.session_factory = None
-        if app_settings.database_url:
-            engine = create_database_engine(app_settings.database_url, pool_pre_ping=True)
-            application.state.session_factory = create_session_factory(engine)
+        application.state.session_factory = session_factory
         try:
             yield
         finally:

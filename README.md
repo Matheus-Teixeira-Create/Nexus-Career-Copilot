@@ -1,4 +1,4 @@
-# Nexus Career Copilot
+﻿# Nexus Career Copilot
 
 O Nexus Career Copilot é uma plataforma multiusuário de apoio à busca de vagas e preparação de candidaturas, planejada para operar na nuvem e integrar diferentes provedores somente quando houver autorização. O LinkedIn é uma das plataformas de interesse, sem presumir acesso a APIs privadas ou permissões especiais.
 
@@ -93,6 +93,7 @@ $env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(48)
 A validação confere o formato, o tamanho decodificado e padrões previsíveis simples, mas não consegue provar a entropia da chave. Gere-a com um gerador criptográfico e armazene-a somente em variável de ambiente ou gerenciador de segredos. A aplicação não cria uma chave padrão.
 
 Em HTTP local, mantenha a chave apenas no ambiente do terminal e use `AUTH_COOKIE_SECURE=false`; em produção mantenha `AUTH_COOKIE_SECURE=true`. `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; o último exige cookies `Secure`. `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` também podem ser ajustados pelo ambiente. `NEXUS_CLIENT_ID`, `NEXUS_CLIENT_SECRET` e `NEXUS_REDIRECT_URI` são os nomes atuais das configurações opcionais do cliente Nexus; configurá-los não habilita um provedor automaticamente. O arquivo `.env.example` documenta os nomes, mas a aplicação não lê arquivos `.env` diretamente.
+- `TRUSTED_PROXIES` lista de IPs/CIDRs separados por vírgula cujos proxies são confiáveis; quando vazio (padrão), o cabeçalho `X-Forwarded-For` enviado pelo cliente é ignorado e usa-se o peer da conexão direta.
 
 Para iniciar a API localmente, depois de preparar o banco e aplicar as migrations:
 

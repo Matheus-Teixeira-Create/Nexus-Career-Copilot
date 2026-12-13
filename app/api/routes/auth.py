@@ -72,10 +72,14 @@ def _clear_auth_cookies(response: Response, settings: Settings) -> None:
 
 
 def _enforce_rate_limit(request: Request, action: str, email: str) -> None:
-    """Usa o peer da conexão; não interpreta X-Forwarded-For enviado pelo cliente."""
+    """Usa o peer da conexão; X-Forwarded-For vale apenas por proxies confiáveis."""
     client_ip = request.client.host if request.client is not None else "unknown-client"
+    forwarded_for = request.headers.get("X-Forwarded-For")
+    effective_ip = request.app.state.auth_rate_limiter.resolve_client_ip(
+        client_ip, forwarded_for
+    )
     try:
-        retry_after = request.app.state.auth_rate_limiter.check(action, client_ip, email)
+        retry_after = request.app.state.auth_rate_limiter.check(action, effective_ip, email)
     except Exception as error:
         # Uma falha do armazenamento nunca libera a tentativa de autenticação.
         _logger.error("Rate limiter indisponível (tipo=%s).", type(error).__name__)

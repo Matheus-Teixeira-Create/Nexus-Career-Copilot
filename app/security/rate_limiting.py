@@ -5,11 +5,21 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
 import hmac
+import ipaddress
 import math
 import secrets
 from threading import Lock
 import time
+from datetime import datetime, timezone
 from typing import Protocol
+
+from sqlalchemy import delete
+
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from app.db.models import RateLimitEventORM
+from app.db.session import session_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +108,20 @@ class InMemoryRateLimitStore:
                 self._windows.pop(key, None)
 
 
+def _window_end(now: datetime, window_seconds: int) -> datetime:
+    """Fim (exclusivo) da janela fixa alinhada que contém ``now``.
+
+    Sempre retorna um instante estritamente posterior a ``now``, para que a
+    limpeza de janelas expiradas nunca apague o bucket corrente.
+    """
+    start = math.floor(now.timestamp() / window_seconds) * window_seconds
+    return datetime.fromtimestamp(start + window_seconds, tz=timezone.utc)
+
+
+def _seconds_until(window_end: datetime, now: datetime) -> int:
+    return max(1, math.ceil((window_end - now).total_seconds()))
+
+
 @dataclass(frozen=True, slots=True)
 class AuthRateLimitPolicy:
     """Limites independentes por IP e conta para cadastro e login."""
@@ -118,12 +142,16 @@ class AuthenticationRateLimiter:
         store: RateLimitStore,
         policy: AuthRateLimitPolicy | None = None,
         fingerprint_key: bytes | None = None,
+        trusted_proxies: Sequence[str] | None = None,
     ) -> None:
         self.store = store
         self.policy = policy or AuthRateLimitPolicy()
         # O segredo JWT compartilhado torna as chaves de conta estáveis entre
         # processos; em desenvolvimento sem segredo, a chave é só do processo.
         self._fingerprint_key = fingerprint_key or secrets.token_bytes(32)
+        self._trusted_proxies: list = []
+        for entry in trusted_proxies or ():
+            self._trusted_proxies.append(ipaddress.ip_network(entry, strict=False))
 
     def check(self, action: str, client_ip: str, email: str) -> int | None:
         if action == "login":
@@ -152,3 +180,79 @@ class AuthenticationRateLimiter:
                 RateLimitRule(f"{prefix}:account:{account_digest}", account_maximum, window),
             )
         )
+
+    def resolve_client_ip(self, client_ip: str, forwarded_for: str | None = None) -> str:
+        """Resolve o IP do cliente, honrando X-Forwarded-For apenas por proxies confiáveis.
+
+        Quando não há proxies confiáveis configurados (padrão) ou o peer direto não
+        é um deles, o cabeçalho X-Forwarded-For enviado pelo cliente é ignorado.
+        """
+        if not self._trusted_proxies or forwarded_for is None:
+            return client_ip
+        try:
+            peer = ipaddress.ip_address(client_ip)
+        except ValueError:
+            return client_ip
+        if any(peer in network for network in self._trusted_proxies):
+            first_hop = forwarded_for.split(",")[0].strip()
+            try:
+                ipaddress.ip_address(first_hop)
+                return first_hop
+            except ValueError:
+                return client_ip
+        return client_ip
+
+
+class SqlAlchemyRateLimitStore:
+    """Armazenamento de rate limiting persistente no banco relacional.
+
+    A contagem usa ``INSERT ... ON CONFLICT ... DO UPDATE`` para ser atômica
+    em SQLite e PostgreSQL. Registros expirados são removidos de forma
+    oportunista a cada gravação. É reutilizável por qualquer ação (não apenas
+    autenticação), porque recebe as regras já montadas pelo chamador.
+    """
+
+    def __init__(self, session_factory, clock=datetime.now) -> None:
+        self._session_factory = session_factory
+        self._clock = clock
+
+    def _insert_for(self, session):
+        """Retorna o construtor de INSERT do dialeto da conexão (suporta ON CONFLICT)."""
+        dialect = session.bind.dialect.name
+        if dialect == "postgresql":
+            return postgresql_insert
+        return sqlite_insert
+
+    def check_and_record(self, rules: Sequence[RateLimitRule]) -> int | None:
+        now = self._clock()
+        with session_scope(self._session_factory) as session:
+            # Limpeza oportunista de janelas já expiradas.
+            session.execute(
+                delete(RateLimitEventORM).where(RateLimitEventORM.window_end <= now)
+            )
+
+            waits: list[int] = []
+            table = RateLimitEventORM.__table__
+            insert_cls = self._insert_for(session)
+            for rule in rules:
+                window_end = _window_end(now, rule.window_seconds)
+                upsert = (
+                    insert_cls(table)
+                    .values(
+                        key=rule.key,
+                        window_end=window_end,
+                        hits=1,
+                        created_at=now,
+                    )
+                    .on_conflict_do_update(
+                        index_elements=[table.c.key, table.c.window_end],
+                        set_={"hits": table.c.hits + 1, "created_at": now},
+                    )
+                    .returning(table.c.hits)
+                )
+                hits = session.execute(upsert).scalar_one()
+                if hits > rule.maximum:
+                    waits.append(_seconds_until(window_end, now))
+
+            session.commit()
+            return max(waits) if waits else None

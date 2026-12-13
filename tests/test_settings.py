@@ -173,7 +173,7 @@ def test_asgi_entrypoint_refuses_to_start_without_explicit_app_env(monkeypatch) 
             pass
 
 
-def test_valid_production_settings_still_cannot_start_without_a_concrete_shared_store() -> None:
+def test_production_starts_with_persistent_rate_limit_store() -> None:
     settings = Settings.from_env(
         {
             "APP_ENV": "production",
@@ -183,8 +183,8 @@ def test_valid_production_settings_still_cannot_start_without_a_concrete_shared_
         }
     )
     settings.validate_authentication()
-    with pytest.raises(SettingsError, match="armazenamento compartilhado.*concreto e validado"):
-        create_app(settings)
+    app = create_app(settings)
+    assert app is not None
 
 
 def test_jwt_secret_accepts_at_least_256_random_bits() -> None:
@@ -217,20 +217,18 @@ def test_jwt_secret_rejects_short_empty_repetitive_and_predictable_values(secret
         create_app(_production_settings(secret), rate_limit_store=FakeDeclaredSharedStore())
 
 
-def test_production_rejects_missing_memory_and_fake_declared_shared_rate_limit_stores() -> None:
+def test_production_rejects_non_persistent_rate_limit_stores() -> None:
     settings = Settings(
         app_env="production",
         jwt_secret_key=secrets.token_urlsafe(48),
         database_url="postgresql+psycopg://user:password@localhost/app",
         auth_cookie_secure=True,
     )
-    with pytest.raises(SettingsError, match="armazenamento compartilhado.*concreto e validado"):
-        create_app(settings)
     from app.security.rate_limiting import InMemoryRateLimitStore
 
-    with pytest.raises(SettingsError, match="armazenamento compartilhado.*concreto e validado"):
+    with pytest.raises(SettingsError, match="Produção exige"):
         create_app(settings, rate_limit_store=InMemoryRateLimitStore())
-    with pytest.raises(SettingsError, match="armazenamento compartilhado.*concreto e validado"):
+    with pytest.raises(SettingsError, match="Produção exige"):
         create_app(settings, rate_limit_store=FakeDeclaredSharedStore())
 
 

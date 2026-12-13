@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 import base64
 import binascii
+import ipaddress
 import os
 import re
 
@@ -117,6 +118,7 @@ class Settings:
     refresh_token_ttl_days: int = 14
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = "lax"
+    trusted_proxies: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Exige ambiente explícito também em Settings construído diretamente."""
@@ -151,6 +153,19 @@ class Settings:
         same_site = (optional_value("AUTH_COOKIE_SAMESITE") or "lax").lower()
         if same_site not in _SAME_SITE_VALUES:
             raise SettingsError("AUTH_COOKIE_SAMESITE deve ser 'lax', 'strict' ou 'none'.")
+
+        raw_trusted_proxies = optional_value("TRUSTED_PROXIES")
+        trusted_proxies: list[str] = []
+        if raw_trusted_proxies:
+            for entry in raw_trusted_proxies.split(","):
+                entry = entry.strip()
+                if not entry:
+                    continue
+                try:
+                    ipaddress.ip_network(entry, strict=False)
+                except ValueError:
+                    raise SettingsError(f"TRUSTED_PROXIES contém um endereço inválido: {entry}")
+                trusted_proxies.append(entry)
 
         def positive_integer(name: str, default: int) -> int:
             raw = optional_value(name)
@@ -197,6 +212,7 @@ class Settings:
             refresh_token_ttl_days=positive_integer("REFRESH_TOKEN_TTL_DAYS", 14),
             auth_cookie_secure=cookie_secure,
             auth_cookie_samesite=same_site,
+            trusted_proxies=trusted_proxies,
         )
 
     def validate_authentication(self) -> None:
