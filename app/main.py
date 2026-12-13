@@ -28,6 +28,8 @@ from app.security.rate_limiting import (
     InMemoryRateLimitStore,
     RateLimitStore,
     SqlAlchemyRateLimitStore,
+    UsageRateLimiter,
+    UsageRateLimitPolicy,
 )
 from app.providers.job_search import JobSearchProvider
 from app.services.job_search_service import JobSearchService
@@ -152,6 +154,16 @@ def create_app(
         fingerprint_key=fingerprint_key,
         trusted_proxies=app_settings.trusted_proxies,
     )
+    usage_rate_limiter = UsageRateLimiter(
+        rate_limit_store,
+        policy=UsageRateLimitPolicy(
+            search_maximum=app_settings.search_rate_limit_maximum,
+            search_window_seconds=app_settings.search_rate_limit_window_seconds,
+            draft_maximum=app_settings.draft_rate_limit_maximum,
+            draft_window_seconds=app_settings.draft_rate_limit_window_seconds,
+        ),
+        fingerprint_key=fingerprint_key,
+    )
     configured_job_providers = tuple(job_search_providers)
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
     JobSearchService(configured_job_providers)
@@ -173,6 +185,7 @@ def create_app(
     application.state.settings = app_settings
     application.state.auth_rate_limiter = auth_rate_limiter
     application.state.rate_limit_store = auth_rate_limiter.store
+    application.state.usage_rate_limiter = usage_rate_limiter
     application.state.job_search_providers = configured_job_providers
     application.include_router(auth_router)
     application.include_router(personal_data_router)

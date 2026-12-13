@@ -3,6 +3,7 @@
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from uuid import UUID
 import hashlib
 import hmac
 import ipaddress
@@ -134,6 +135,16 @@ class AuthRateLimitPolicy:
     register_window_seconds: int = 60 * 60
 
 
+@dataclass(frozen=True, slots=True)
+class UsageRateLimitPolicy:
+    """Limites de uso por usuário autenticado em buscas e rascunhos."""
+
+    search_maximum: int = 10
+    search_window_seconds: int = 60 * 60
+    draft_maximum: int = 10
+    draft_window_seconds: int = 60 * 60
+
+
 class AuthenticationRateLimiter:
     """Aplica limites por IP e e-mail sem armazenar e-mails em claro como chave."""
 
@@ -219,9 +230,9 @@ class SqlAlchemyRateLimitStore:
     autenticação), porque recebe as regras já montadas pelo chamador.
     """
 
-    def __init__(self, session_factory, clock=datetime.now) -> None:
+    def __init__(self, session_factory, clock=None) -> None:
         self._session_factory = session_factory
-        self._clock = clock
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     def _insert_for(self, session):
         """Retorna o construtor de INSERT do dialeto da conexão (suporta ON CONFLICT)."""
@@ -263,3 +274,44 @@ class SqlAlchemyRateLimitStore:
 
             session.commit()
             return max(waits) if waits else None
+
+
+class UsageRateLimiter:
+    """Aplica limites de uso por usuário autenticado em buscas e rascunhos.
+
+    A chave é um HMAC do identificador do usuário; nunca o e-mail nem o ID em
+    texto claro. Cada tipo de ação tem seu próprio contador.
+    """
+
+    def __init__(
+        self,
+        store: RateLimitStore,
+        policy: UsageRateLimitPolicy | None = None,
+        fingerprint_key: bytes | None = None,
+    ) -> None:
+        self.store = store
+        self.policy = policy or UsageRateLimitPolicy()
+        self._fingerprint_key = fingerprint_key or secrets.token_bytes(32)
+
+    def check(self, action: str, user_id: UUID | str) -> int | None:
+        """Retorna segundos para retry, ou ``None`` quando a ação é permitida."""
+        if action == "search":
+            maximum = self.policy.search_maximum
+            window = self.policy.search_window_seconds
+        elif action == "draft":
+            maximum = self.policy.draft_maximum
+            window = self.policy.draft_window_seconds
+        else:
+            raise ValueError("Ação de uso sem limite configurado.")
+
+        user_digest = hmac.new(
+            self._fingerprint_key,
+            str(user_id).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        prefix = f"usage:{action}"
+        return self.store.check_and_record(
+            (
+                RateLimitRule(f"{prefix}:user:{user_digest}", maximum, window),
+            )
+        )

@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -58,10 +58,26 @@ def _not_found() -> HTTPException:
 
 @router.post("", response_model=ApplicationDraftResponse, status_code=status.HTTP_200_OK)
 def create_or_regenerate_draft(
+    request: Request,
     payload: ApplicationDraftCreate,
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
 ) -> ApplicationDraftResponse:
+    limiter = getattr(request.app.state, "usage_rate_limiter", None)
+    if limiter is not None:
+        try:
+            retry_after = limiter.check("draft", principal.user.id)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Serviço indisponível.",
+            )
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Limite de rascunhos por hora atingido. Tente novamente mais tarde.",
+                headers={"Retry-After": str(retry_after)},
+            )
     user_id = principal.user.id
     vacancy = JobVacancyRepository().get_by_id(session, payload.vacancy_id)
     if vacancy is None:

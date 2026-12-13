@@ -60,6 +60,21 @@ async def run_nexus_search(
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
 ) -> NexusSearchResponse:
+    limiter = getattr(request.app.state, "usage_rate_limiter", None)
+    if limiter is not None:
+        try:
+            retry_after = limiter.check("search", principal.user.id)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Serviço indisponível.",
+            )
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Limite de buscas por hora atingido. Tente novamente mais tarde.",
+                headers={"Retry-After": str(retry_after)},
+            )
     outcome = await NexusService().search(
         session, principal.user.id, tuple(request.app.state.job_search_providers)
     )
@@ -103,11 +118,27 @@ def get_nexus_compatibility(
     dependencies=[Depends(_reject_user_id)],
 )
 def prepare_nexus_draft(
+    request: Request,
     vacancy_id: UUID,
     _payload: NexusEmptyRequest = Body(default=NexusEmptyRequest()),
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
 ) -> NexusDraftResponse | JSONResponse:
+    limiter = getattr(request.app.state, "usage_rate_limiter", None)
+    if limiter is not None:
+        try:
+            retry_after = limiter.check("draft", principal.user.id)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Serviço indisponível.",
+            )
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Limite de rascunhos por hora atingido. Tente novamente mais tarde.",
+                headers={"Retry-After": str(retry_after)},
+            )
     outcome = NexusService().prepare_draft(session, principal.user.id, vacancy_id)
     if not outcome.vacancy_found:
         raise HTTPException(status_code=404, detail="Vaga não encontrada.")

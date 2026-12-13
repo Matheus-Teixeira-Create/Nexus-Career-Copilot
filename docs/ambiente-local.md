@@ -77,6 +77,7 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `AUTH_COOKIE_SECURE=false` permite que os cookies de sessão sejam enviados por HTTP local. Mantenha HTTPS e `AUTH_COOKIE_SECURE=true` em produção; esta configuração local não altera produção.
 - `AUTH_COOKIE_SAMESITE` aceita `lax`, `strict` ou `none`; `none` exige cookie seguro. Use `lax` localmente.
 - `LOG_LEVEL` aceita `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL` e usa `INFO` por padrão. `JWT_ISSUER` e `JWT_AUDIENCE` têm padrões do projeto; `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` precisam ser inteiros positivos e usam 15 e 14 como padrões.
+- `SEARCH_RATE_LIMIT_MAXIMUM` e `SEARCH_RATE_LIMIT_WINDOW_SECONDS` definem o número máximo de buscas de vagas e a janela em segundos (padrão: 10 buscas por hora). `DRAFT_RATE_LIMIT_MAXIMUM` e `DRAFT_RATE_LIMIT_WINDOW_SECONDS` fazem o mesmo para geração de rascunhos de candidatura.
 - `AI_PROVIDER`, `AI_API_KEY` e `NEXUS_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
 - Após o cadastro, já é possível entrar com o e-mail e a senha. Nenhum serviço de e-mail é necessário para testar o fluxo local.
 
