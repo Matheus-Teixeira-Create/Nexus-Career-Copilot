@@ -491,6 +491,7 @@ function AppRoutes() {
   return <BrowserRouter><AuthProvider><><Routes>
 
     <Route path="/login" element={<AuthPage/>}/>
+    <Route path="/confirmar-email" element={<AuthPage/>}/>
 
 
     <Route element={<Protected/>}><Route element={<Shell/>}>

@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.api.dependencies import get_db_session
-from app.db.models import SavedJobORM
+from app.db.models import SavedJobORM, UserORM
 from app.db.session import create_session_factory
 from app.main import create_app
 from app.models.job_vacancy import JobRequirement, JobVacancy
@@ -38,12 +38,17 @@ def saved_jobs_client(database_engine):
     app.dependency_overrides.clear()
 
 
-def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
+def _register_and_login(client: TestClient, email: str, factory) -> dict[str, str]:
     registered = client.post(
         "/auth/register",
         json={"email": email, "password": "uma-senha-forte-123"},
     )
     assert registered.status_code == 202
+    with factory() as session:
+        user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+        if user is not None:
+            user.email_verified = True
+            session.commit()
     logged_in = client.post(
         "/auth/login",
         json={"email": email, "password": "uma-senha-forte-123"},
@@ -95,8 +100,8 @@ def _seed_vacancies(factory) -> tuple[UUID, UUID]:
 def test_saved_jobs_are_private_idempotent_and_removable(saved_jobs_client) -> None:
     client, factory = saved_jobs_client
     first_vacancy, second_vacancy = _seed_vacancies(factory)
-    ana = _register_and_login(client, "ana@example.com")
-    bia = _register_and_login(client, "bia@example.com")
+    ana = _register_and_login(client, "ana@example.com", factory)
+    bia = _register_and_login(client, "bia@example.com", factory)
 
     _set_user(client, ana)
     saved_ana = _save_job(client, first_vacancy, ana)
@@ -162,7 +167,7 @@ def test_saved_jobs_require_authentication_and_csrf(saved_jobs_client) -> None:
     assert client.put("/me/saved-jobs", json={"vacancy_id": str(vacancy_id)}).status_code == 401
     assert client.delete(f"/me/saved-jobs/{vacancy_id}").status_code == 401
 
-    credentials = _register_and_login(client, "ana@example.com")
+    credentials = _register_and_login(client, "ana@example.com", factory)
     client.cookies.clear()
     client.cookies.set("access_token", credentials["access_token"])
     assert client.put(
@@ -200,7 +205,7 @@ def test_saved_jobs_preserve_catalog_metadata_and_legacy_vacancies(saved_jobs_cl
         )
         legacy_id = repository.create(session, JobVacancy("Vaga legada"))
 
-    credentials = _register_and_login(client, "ana@example.com")
+    credentials = _register_and_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
     detailed = _save_job(client, detailed_id, credentials)
     legacy = _save_job(client, legacy_id, credentials)
@@ -230,8 +235,8 @@ def test_saved_jobs_preserve_catalog_metadata_and_legacy_vacancies(saved_jobs_cl
 
 
 def test_unknown_or_malformed_vacancy_id_is_rejected(saved_jobs_client) -> None:
-    client, _ = saved_jobs_client
-    credentials = _register_and_login(client, "ana@example.com")
+    client, factory = saved_jobs_client
+    credentials = _register_and_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
 
     missing = _save_job(
@@ -245,7 +250,7 @@ def test_unknown_or_malformed_vacancy_id_is_rejected(saved_jobs_client) -> None:
 def test_list_does_not_accept_client_supplied_user_id(saved_jobs_client) -> None:
     client, factory = saved_jobs_client
     vacancy_id, _ = _seed_vacancies(factory)
-    credentials = _register_and_login(client, "ana@example.com")
+    credentials = _register_and_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
     assert _save_job(client, vacancy_id, credentials).status_code == 200
 

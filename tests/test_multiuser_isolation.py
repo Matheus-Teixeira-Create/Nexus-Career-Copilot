@@ -10,7 +10,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_db_session
-from app.db.models import ProfessionalProfileORM, SearchCriteriaORM
+from app.db.models import ProfessionalProfileORM, SearchCriteriaORM, UserORM
 from app.db.session import create_session_factory
 from app.main import create_app
 from app.models.search_criteria import SearchCriteria
@@ -46,7 +46,16 @@ def _register(client: TestClient, email: str) -> None:
     assert response.status_code == 202
 
 
-def _login(client: TestClient, email: str) -> dict[str, str]:
+def _login(client: TestClient, email: str, factory) -> dict[str, str]:
+    client.post(
+        "/auth/register",
+        json={"email": email, "password": "uma-senha-forte-123"},
+    )
+    with factory() as session:
+        user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+        if user is not None:
+            user.email_verified = True
+            session.commit()
     response = client.post(
         "/auth/login",
         json={"email": email, "password": "uma-senha-forte-123"},
@@ -71,9 +80,9 @@ def _csrf(credentials: dict[str, str]) -> dict[str, str]:
 def test_criteria_are_isolated_for_read_update_delete_and_forged_ids(personal_data_client) -> None:
     client, factory = personal_data_client
     _register(client, "ana@example.com")
-    ana = _login(client, "ana@example.com")
+    ana = _login(client, "ana@example.com", factory)
     _register(client, "bia@example.com")
-    bia = _login(client, "bia@example.com")
+    bia = _login(client, "bia@example.com", factory)
     _as_user(client, ana)
     ana_id = client.get("/auth/me").json()["id"]
     _as_user(client, bia)
@@ -137,9 +146,9 @@ def test_criteria_are_isolated_for_read_update_delete_and_forged_ids(personal_da
 def test_profiles_are_isolated_and_ids_in_payloads_are_rejected(personal_data_client) -> None:
     client, factory = personal_data_client
     _register(client, "ana@example.com")
-    ana = _login(client, "ana@example.com")
+    ana = _login(client, "ana@example.com", factory)
     _register(client, "bia@example.com")
-    bia = _login(client, "bia@example.com")
+    bia = _login(client, "bia@example.com", factory)
     _as_user(client, bia)
     bia_id = client.get("/auth/me").json()["id"]
 
@@ -199,14 +208,14 @@ def test_profiles_are_isolated_and_ids_in_payloads_are_rejected(personal_data_cl
 
 
 def test_personal_routes_require_authentication_and_csrf(personal_data_client) -> None:
-    client, _ = personal_data_client
+    client, factory = personal_data_client
     assert client.get("/me/search-criteria").status_code == 401
     assert client.get("/me/professional-profile").status_code == 401
     assert client.put("/me/search-criteria", json={"desired_title": "Teste"}).status_code == 401
     assert client.delete("/me/professional-profile").status_code == 401
 
     _register(client, "ana@example.com")
-    credentials = _login(client, "ana@example.com")
+    credentials = _login(client, "ana@example.com", factory)
     client.cookies.clear()
     client.cookies.set("access_token", credentials["access_token"])
     assert client.put("/me/search-criteria", json={"desired_title": "Teste"}).status_code == 403
@@ -215,7 +224,7 @@ def test_personal_routes_require_authentication_and_csrf(personal_data_client) -
 def test_existing_repository_data_remains_available_to_its_owner(personal_data_client) -> None:
     client, factory = personal_data_client
     _register(client, "ana@example.com")
-    ana = _login(client, "ana@example.com")
+    ana = _login(client, "ana@example.com", factory)
     _as_user(client, ana)
     user_id = client.get("/auth/me").json()["id"]
     with factory.begin() as session:
@@ -228,9 +237,9 @@ def test_existing_repository_data_remains_available_to_its_owner(personal_data_c
 
 
 def test_concurrent_write_conflict_returns_generic_http_409(personal_data_client, monkeypatch) -> None:
-    client, _ = personal_data_client
+    client, factory = personal_data_client
     _register(client, "ana@example.com")
-    credentials = _login(client, "ana@example.com")
+    credentials = _login(client, "ana@example.com", factory)
     _as_user(client, credentials)
 
     def stale_write(*args, **kwargs):
@@ -250,9 +259,9 @@ def test_concurrent_write_conflict_returns_generic_http_409(personal_data_client
 
 
 def test_creation_constraint_conflict_returns_http_409(personal_data_client, monkeypatch) -> None:
-    client, _ = personal_data_client
+    client, factory = personal_data_client
     _register(client, "bia@example.com")
-    credentials = _login(client, "bia@example.com")
+    credentials = _login(client, "bia@example.com", factory)
     _as_user(client, credentials)
 
     def duplicate_creation(*args, **kwargs):
@@ -274,9 +283,9 @@ def test_internal_error_response_and_log_do_not_expose_personal_data(
     import logging
     from fastapi.testclient import TestClient
 
-    client, _ = personal_data_client
+    client, factory = personal_data_client
     _register(client, "caio@example.com")
-    credentials = _login(client, "caio@example.com")
+    credentials = _login(client, "caio@example.com", factory)
     # O cliente ASGI padrão relança exceções não tratadas; aqui 500 deve ser
     # devolvido sem propagar o erro sensível ao transporte.
     safe_client = TestClient(client.app)

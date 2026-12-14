@@ -120,10 +120,15 @@ def application_client(database_engine):
     app.dependency_overrides.clear()
 
 
-def _credentials(client: TestClient, email: str) -> dict[str, str]:
+def _credentials(client: TestClient, email: str, factory) -> dict[str, str]:
     client.cookies.clear()
     password = "senha-forte-para-teste-123"
     assert client.post("/auth/register", json={"email": email, "password": password}).status_code == 202
+    with factory() as session:
+        user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+        if user is not None:
+            user.email_verified = True
+            session.commit()
     assert client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
     return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
 
@@ -149,7 +154,7 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
     assert client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}).status_code == 401
-    alice = _credentials(client, "alice-apps@example.com")
+    alice = _credentials(client, "alice-apps@example.com", factory)
     _use(client, alice)
     assert client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}).status_code == 403
     assert client.post(
@@ -185,7 +190,7 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
     assert first["history"][0]["origin"] == "user"
     assert "NOTA_PRIVADA" not in str(first["history"])
 
-    bob = _credentials(client, "bob-apps@example.com")
+    bob = _credentials(client, "bob-apps@example.com", factory)
     _use(client, bob)
     foreign_draft = client.post(
         "/me/applications", json={"vacancy_id": str(vacancy_id), "draft_id": str(draft_id)}, headers=_csrf(bob)
@@ -237,7 +242,7 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
 def test_active_unique_filter_pagination_cancel_and_reapply(application_client) -> None:
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
-    credentials = _credentials(client, "unique-apps@example.com")
+    credentials = _credentials(client, "unique-apps@example.com", factory)
     _use(client, credentials)
     headers = _csrf(credentials)
     created = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=headers)
@@ -277,7 +282,7 @@ def test_active_unique_filter_pagination_cancel_and_reapply(application_client) 
 def test_submitted_date_is_required_future_rejected_and_immutable(application_client) -> None:
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
-    credentials = _credentials(client, "submitted-date@example.com")
+    credentials = _credentials(client, "submitted-date@example.com", factory)
     _use(client, credentials)
     headers = _csrf(credentials)
     created = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=headers).json()
@@ -321,7 +326,7 @@ def test_submitted_date_is_required_future_rejected_and_immutable(application_cl
 def test_csrf_is_required_on_all_mutations_and_stale_version_returns_409(application_client) -> None:
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
-    credentials = _credentials(client, "csrf-apps@example.com")
+    credentials = _credentials(client, "csrf-apps@example.com", factory)
     _use(client, credentials)
     created = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=_csrf(credentials)).json()
     assert client.patch(f"/me/applications/{created['id']}", json={"version": 1, "notes": "x"}).status_code == 403
@@ -404,7 +409,7 @@ def test_draft_deletion_keeps_application_snapshot_and_nulls_reference(database_
 def test_history_does_not_store_notes_text_or_expose_client_validation_body(application_client, caplog) -> None:
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
-    credentials = _credentials(client, "privacy-apps@example.com")
+    credentials = _credentials(client, "privacy-apps@example.com", factory)
     _use(client, credentials)
     response = client.post(
         "/me/applications", json={"vacancy_id": str(vacancy_id), "sensitive_marker": "NAO_LOGAR"},

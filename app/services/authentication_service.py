@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
+import logging
 import secrets
 from typing import Iterator
 from uuid import UUID
@@ -14,12 +15,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuthSessionORM, UserORM
+from app.db.models import AuthSessionORM, EmailVerificationTokenORM, UserORM
 from app.repositories.auth_session_repository import AuthSessionRepository
 from app.repositories.user_repository import UserRepository
 from app.security.passwords import PasswordManager, get_password_manager
 from app.security.tokens import AccessTokenManager, InvalidAccessToken, IssuedAccessToken
+from app.services.email_delivery import create_email_delivery
 from config.settings import Settings
+
+_logger = logging.getLogger(__name__)
 
 
 class AuthenticationInputError(ValueError):
@@ -28,6 +32,26 @@ class AuthenticationInputError(ValueError):
 
 class InvalidCredentialsError(ValueError):
     """Mensagem deliberadamente genérica para falhas de login."""
+
+
+class EmailNotVerifiedError(ValueError):
+    """Indica que as credenciais estão corretas, mas o e-mail ainda não foi verificado."""
+
+
+class EmailVerificationResult:
+    """Resultado da verificação de um token de confirmação de e-mail."""
+
+    def __init__(self, status: str, message: str) -> None:
+        self.status = status
+        self.message = message
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, EmailVerificationResult):
+            return NotImplemented
+        return self.status == other.status and self.message == other.message
+
+    def __repr__(self) -> str:
+        return f"EmailVerificationResult(status={self.status!r}, message={self.message!r})"
 
 
 class InvalidRefreshTokenError(ValueError):
@@ -98,25 +122,93 @@ class AuthenticationService:
             raise AuthenticationInputError("Informe um endereço de e-mail válido.") from None
         return normalized.casefold()
 
-    def register(self, email: str, password: str) -> bool:
+    def register(self, email: str, password: str) -> UserORM:
+        """Cadastra uma conta não verificada e emite token de confirmação.
+
+        Nunca revela se o e-mail já existe: a resposta do endpoint é sempre
+        genérica. Se o envio de e-mail falhar, a conta é criada mesmo assim, o
+        erro é registrado sem token nem e-mail, e a pessoa pode pedir reenvio.
+        """
         normalized_email = self.normalize_email(email)
         self._validate_new_password(password)
         password_hash = self.passwords.hash(password)
+
+        user: UserORM | None = None
+        is_new = False
         try:
             with _write_transaction(self.session):
-                if self.users.get_by_normalized_email(self.session, normalized_email):
-                    return False
-                self.users.create(
-                    self.session,
-                    normalized_email,
-                    normalized_email,
-                    password_hash,
-                    email_verified=True,
-                )
+                existing = self.users.get_by_normalized_email(self.session, normalized_email)
+                if existing is None:
+                    user = self.users.create(
+                        self.session,
+                        normalized_email,
+                        normalized_email,
+                        password_hash,
+                        email_verified=False,
+                    )
+                    is_new = True
+                else:
+                    user = existing
+                    # Invalida tokens de confirmação anteriores para este usuário.
+                    self._invalidate_verification_tokens_for_user(user.id)
         except IntegrityError:
-            # A constraint única também resolve a corrida entre cadastros simultâneos.
-            return False
-        return True
+            # Corrida de cadastro simultâneo: tenta recuperar o usuário existente.
+            user = self.users.get_by_normalized_email(self.session, normalized_email)
+            if user is None:
+                raise
+            self._invalidate_verification_tokens_for_user(user.id)
+
+        assert user is not None
+        token = self._create_verification_token(user)
+        confirmation_link = self._build_confirmation_link(token)
+
+        try:
+            delivery = create_email_delivery(self.settings)
+            delivery.send_confirmation_link(normalized_email, confirmation_link)
+        except Exception as error:  # noqa: BLE001 - falha de envio não bloqueia o cadastro
+            # Registra apenas o tipo da falha e o ID de requisição, nunca token nem e-mail.
+            request_id = getattr(self.session, "request_id", None) or secrets.token_hex(8)
+            _logger.error(
+                "Falha ao enviar e-mail de confirmação (tipo=%s, request_id=%s).",
+                type(error).__name__,
+                request_id,
+            )
+
+        return user
+
+    def _create_verification_token(self, user: UserORM) -> str:
+        """Gera token de 32 bytes aleatórios, armazena só o hash, validade 24 horas."""
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = _token_hash(raw_token)
+        expires_at = datetime.now(UTC) + timedelta(hours=24)
+        token_record = EmailVerificationTokenORM(
+            user_id=user.id,
+            token_hash=token_hash,
+            created_at=datetime.now(UTC),
+            expires_at=expires_at,
+            used_at=None,
+        )
+        self.session.add(token_record)
+        self.session.flush()
+        return raw_token
+
+    def _invalidate_verification_tokens_for_user(self, user_id: UUID) -> None:
+        """Marca como usados todos os tokens de confirmação pendentes do usuário."""
+        now = datetime.now(UTC)
+        tokens = self.session.scalars(
+            select(EmailVerificationTokenORM).where(
+                EmailVerificationTokenORM.user_id == user_id,
+                EmailVerificationTokenORM.used_at.is_(None),
+            )
+        ).all()
+        for token_record in tokens:
+            token_record.used_at = now
+
+    def _build_confirmation_link(self, token: str) -> str:
+        base = self.settings.site_base_url or ""
+        if base:
+            return f"{base.rstrip('/')}/confirmar-email?token={token}"
+        return f"/confirmar-email?token={token}"
 
     def login(self, email: str, password: str) -> SessionCredentials:
         normalized_email = self.normalize_email(email)
@@ -128,6 +220,9 @@ class AuthenticationService:
             password_valid = self.passwords.verify(password, encoded_hash)
             if user is None or not user.is_active or not password_valid:
                 raise InvalidCredentialsError("E-mail ou senha inválidos.")
+
+            if not user.email_verified:
+                raise EmailNotVerifiedError("Confirme seu e-mail antes de entrar.")
 
             if user.password_hash and self.passwords.needs_rehash(user.password_hash):
                 self.users.update_password_hash(user, self.passwords.hash(password))
@@ -285,6 +380,82 @@ class AuthenticationService:
             ):
                 raise CsrfValidationError("Validação CSRF inválida.")
             self.sessions.revoke_session(self.session, auth_session, datetime.now(UTC))
+
+    def verify_email(self, token: str) -> EmailVerificationResult:
+        """Consome o token de forma atômica (uso único) e marca email_verified.
+
+        Não inicia sessão. Retorna resultado com status e mensagem para a tela.
+        """
+        token_hash = _token_hash(token)
+        now = datetime.now(UTC)
+
+        with _write_transaction(self.session):
+            token_record = self.session.scalars(
+                select(EmailVerificationTokenORM).where(
+                    EmailVerificationTokenORM.token_hash == token_hash
+                )
+            ).first()
+
+            if token_record is None:
+                return EmailVerificationResult(
+                    status="invalid",
+                    message="Este link de confirmação é inválido. Solicite um novo.",
+                )
+
+            if token_record.used_at is not None:
+                return EmailVerificationResult(
+                    status="used",
+                    message="Este link de confirmação já foi utilizado. Faça login com sua senha.",
+                )
+
+            if _utc(token_record.expires_at) <= now:
+                return EmailVerificationResult(
+                    status="expired",
+                    message="Este link de confirmação expirou. Solicite um novo cadastro ou reenvio.",
+                )
+
+            user = self.users.get_by_id(self.session, token_record.user_id)
+            if user is None:
+                return EmailVerificationResult(
+                    status="invalid",
+                    message="Este link de confirmação é inválido. Solicite um novo.",
+                )
+
+            # Consome o token de forma atômica (uso único).
+            token_record.used_at = now
+            user.email_verified = True
+            self.session.flush()
+
+        return EmailVerificationResult(
+            status="verified",
+            message="E-mail confirmado com sucesso. Agora você pode entrar com sua senha.",
+        )
+
+    def resend_verification(self, email: str) -> None:
+        """Reenvia o link de confirmação apenas se a conta existir e não estiver verificada.
+
+        Invalida tokens anteriores. Sempre retorna sem revelar se o e-mail existe;
+        o rate limiting é aplicado na rota.
+        """
+        normalized_email = self.normalize_email(email)
+        user = self.users.get_by_normalized_email(self.session, normalized_email)
+        if user is None or user.email_verified:
+            return
+
+        self._invalidate_verification_tokens_for_user(user.id)
+        token = self._create_verification_token(user)
+        confirmation_link = self._build_confirmation_link(token)
+
+        try:
+            delivery = create_email_delivery(self.settings)
+            delivery.send_confirmation_link(normalized_email, confirmation_link)
+        except Exception as error:  # noqa: BLE001
+            request_id = getattr(self.session, "request_id", None) or secrets.token_hex(8)
+            _logger.error(
+                "Falha ao reenviar e-mail de confirmação (tipo=%s, request_id=%s).",
+                type(error).__name__,
+                request_id,
+            )
 
     @staticmethod
     def _validate_new_password(password: str) -> None:

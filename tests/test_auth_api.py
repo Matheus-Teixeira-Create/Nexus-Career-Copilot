@@ -40,12 +40,18 @@ def auth_client(database_engine):
     app.dependency_overrides.clear()
 
 
-def _register(client: TestClient, email: str = "ana@example.com") -> None:
+def _register(client: TestClient, database_engine, email: str = "ana@example.com", verified: bool = True) -> None:
     response = client.post(
         "/auth/register",
         json={"email": email, "password": "uma-senha-forte-123"},
     )
     assert response.status_code == 202
+    if verified:
+        with create_session_factory(database_engine)() as session:
+            user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+            if user is not None:
+                user.email_verified = True
+                session.commit()
 
 
 def _login(client: TestClient, email: str = "ana@example.com"):
@@ -61,7 +67,8 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         json={"email": " Ana@Example.com ", "password": "uma-senha-forte-123"},
     )
     assert response.status_code == 202
-    assert response.json()["message"] == "Cadastro processado. Tente entrar com seu e-mail e senha."
+    assert "e-mail" in response.json()["message"].lower()
+    assert "confirma" in response.json()["message"].lower()
     assert "password" not in response.text
     assert "password_hash" not in response.text
 
@@ -73,19 +80,24 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         assert user.password_hash is not None
         assert user.password_hash != "uma-senha-forte-123"
         assert user.password_hash.startswith("$argon2id$")
-        assert user.email_verified is True
+        assert user.email_verified is False
 
 
 def test_duplicate_registration_reports_conflict_and_database_uniqueness(auth_client, database_engine) -> None:
-    _register(auth_client)
+    _register(auth_client, database_engine)
     first = auth_client.post(
         "/auth/register",
         json={"email": "ANA@example.com", "password": "uma-senha-forte-123"},
     )
-    assert first.status_code == 409
-    assert first.json()["detail"] == "J\u00e1 existe uma conta com esse e-mail. Entre com sua senha ou recupere o acesso."
+    assert first.status_code == 202
+    second = auth_client.post(
+        "/auth/register",
+        json={"email": "outra@example.com", "password": "uma-senha-forte-123"},
+    )
+    assert second.status_code == 202
+    assert first.json()["message"] == second.json()["message"]
     with create_session_factory(database_engine)() as session:
-        assert len(session.scalars(select(UserORM)).all()) == 1
+        assert len(session.scalars(select(UserORM)).all()) == 2
 
 
 @pytest.mark.parametrize(
@@ -100,26 +112,35 @@ def test_registration_validates_email_and_password(auth_client, payload) -> None
     assert response.status_code == 422
 
 
-def test_email_confirmation_is_not_required_for_registration_and_login(auth_client, database_engine) -> None:
+def test_email_confirmation_required_for_login(auth_client, database_engine) -> None:
     email = "confirmacao@example.com"
     password = "uma-senha-forte-123"
     registered = auth_client.post("/auth/register", json={"email": email, "password": password})
     assert registered.status_code == 202
 
-    # Contas antigas com a flag não verificada também podem entrar.
+    # Conta sem e-mail verificado nao pode entrar.
+    response = auth_client.post("/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 428
+    assert response.json()["detail"] == "Confirme seu e-mail antes de entrar."
+
+    # Token invalido retorna 400 (não 404).
+    response = auth_client.post("/auth/verify-email", json={"token": "x" * 32})
+    assert response.status_code == 400
+    assert response.json()["status"] == "invalid"
+
+    # Depois de verificar, o login funciona.
     with create_session_factory(database_engine)() as session:
         user = session.scalar(select(UserORM))
         assert user is not None
-        user.email_verified = False
+        user.email_verified = True
         session.commit()
 
     assert auth_client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
-    assert auth_client.post("/auth/verify-email", json={"token": "x" * 32}).status_code == 404
 
 
 @pytest.mark.parametrize("email,password", [("ana@example.com", "senha-errada-123"), ("naoexiste@example.com", "senha-errada-123")])
-def test_login_failures_are_generic(auth_client, email: str, password: str) -> None:
-    _register(auth_client)
+def test_login_failures_are_generic(auth_client, database_engine, email: str, password: str) -> None:
+    _register(auth_client, database_engine)
     response = auth_client.post("/auth/login", json={"email": email, "password": password})
     assert response.status_code == 401
     assert response.json() == {"detail": "E-mail ou senha inválidos."}
@@ -127,8 +148,8 @@ def test_login_failures_are_generic(auth_client, email: str, password: str) -> N
     assert "refresh_token" not in response.text
 
 
-def test_login_sets_http_only_cookies_and_authenticated_user_response(auth_client) -> None:
-    _register(auth_client)
+def test_login_sets_http_only_cookies_and_authenticated_user_response(auth_client, database_engine) -> None:
+    _register(auth_client, database_engine)
     response = _login(auth_client)
 
     assert response.status_code == 200
@@ -154,14 +175,14 @@ def test_login_sets_http_only_cookies_and_authenticated_user_response(auth_clien
     assert "password_hash" not in me.json()
 
 
-def test_production_cookie_configuration_sets_secure_flag(auth_client) -> None:
+def test_production_cookie_configuration_sets_secure_flag(auth_client, database_engine) -> None:
     auth_client.app.state.settings = Settings(
         app_env="test",
         jwt_secret_key=secrets.token_urlsafe(48),
         auth_cookie_secure=True,
         auth_cookie_samesite="strict",
     )
-    _register(auth_client)
+    _register(auth_client, database_engine)
     response = _login(auth_client)
     assert response.status_code == 200
     auth_cookies = [
@@ -175,7 +196,7 @@ def test_production_cookie_configuration_sets_secure_flag(auth_client) -> None:
 
 
 def test_refresh_rotates_tokens_and_replay_revokes_the_session(auth_client, database_engine) -> None:
-    _register(auth_client)
+    _register(auth_client, database_engine)
     login = _login(auth_client)
     assert login.status_code == 200
     old_refresh = auth_client.cookies.get("refresh_token")
@@ -216,8 +237,8 @@ def test_refresh_rotates_tokens_and_replay_revokes_the_session(auth_client, data
         assert all(item.revoked_at is not None for item in refresh_rows)
 
 
-def test_logout_revokes_session_and_csrf_is_required(auth_client) -> None:
-    _register(auth_client)
+def test_logout_revokes_session_and_csrf_is_required(auth_client, database_engine) -> None:
+    _register(auth_client, database_engine)
     login = _login(auth_client)
     old_access = auth_client.cookies.get("access_token")
     csrf = auth_client.cookies.get("csrf_token")
@@ -235,9 +256,9 @@ def test_logout_revokes_session_and_csrf_is_required(auth_client) -> None:
     assert "max-age=0" in " ".join(logout.headers.get_list("set-cookie")).lower()
 
 
-def test_client_cannot_choose_authenticated_user_id(auth_client) -> None:
-    _register(auth_client, "ana@example.com")
-    _register(auth_client, "bia@example.com")
+def test_client_cannot_choose_authenticated_user_id(auth_client, database_engine) -> None:
+    _register(auth_client, database_engine, "ana@example.com")
+    _register(auth_client, database_engine, "bia@example.com")
     _login(auth_client, "ana@example.com")
     own_id = auth_client.get("/auth/me").json()["id"]
 

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import secrets
 from uuid import UUID
 
+from sqlalchemy import select
+
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_db_session
@@ -72,10 +74,16 @@ def _client(database_engine, providers=()):
     return client, factory
 
 
-def _register_login(client: TestClient, email: str) -> dict[str, str]:
+def _register_login(client: TestClient, email: str, factory) -> dict[str, str]:
     assert client.post(
         "/auth/register", json={"email": email, "password": "uma-senha-forte-123"}
     ).status_code == 202
+    with factory() as session:
+        from app.db.models import UserORM
+        user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+        if user is not None:
+            user.email_verified = True
+            session.commit()
     assert client.post(
         "/auth/login", json={"email": email, "password": "uma-senha-forte-123"}
     ).status_code == 200
@@ -101,8 +109,8 @@ def _save_personal_inputs(factory, user_id: UUID, criteria: SearchCriteria, prof
 def test_search_uses_authenticated_user_criteria_and_profile_only_locally(database_engine) -> None:
     provider = ApiFakeProvider(received=[])
     client, factory = _client(database_engine, (provider,))
-    ana = _register_login(client, "ana@example.com")
-    bia = _register_login(client, "bia@example.com")
+    ana = _register_login(client, "ana@example.com", factory)
+    bia = _register_login(client, "bia@example.com", factory)
     _set_user(client, ana)
     ana_id = UUID(client.get("/auth/me").json()["id"])
     _save_personal_inputs(
@@ -142,7 +150,7 @@ def test_search_uses_authenticated_user_criteria_and_profile_only_locally(databa
 
 def test_no_source_is_explicit_and_never_fabricates_results(database_engine) -> None:
     client, factory = _client(database_engine)
-    credentials = _register_login(client, "ana@example.com")
+    credentials = _register_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
     user_id = UUID(client.get("/auth/me").json()["id"])
     _save_personal_inputs(factory, user_id, SearchCriteria(desired_title="Analista"), ProfessionalProfile())
@@ -158,9 +166,9 @@ def test_no_source_is_explicit_and_never_fabricates_results(database_engine) -> 
 
 def test_search_requires_authentication_csrf_and_existing_criteria(database_engine) -> None:
     provider = ApiFakeProvider(received=[])
-    client, _ = _client(database_engine, (provider,))
+    client, factory = _client(database_engine, (provider,))
     assert client.post("/me/job-search").status_code == 401
-    credentials = _register_login(client, "ana@example.com")
+    credentials = _register_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
     assert client.post("/me/job-search").status_code == 403
     no_criteria = client.post("/me/job-search", headers=_csrf(credentials))
@@ -171,7 +179,7 @@ def test_search_requires_authentication_csrf_and_existing_criteria(database_engi
 
 def test_catalog_results_are_filtered_with_current_users_data(database_engine) -> None:
     client, factory = _client(database_engine)
-    credentials = _register_login(client, "ana@example.com")
+    credentials = _register_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
     user_id = UUID(client.get("/auth/me").json()["id"])
     _save_personal_inputs(

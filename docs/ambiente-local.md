@@ -79,7 +79,9 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `LOG_LEVEL` aceita `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL` e usa `INFO` por padrão. `JWT_ISSUER` e `JWT_AUDIENCE` têm padrões do projeto; `ACCESS_TOKEN_TTL_MINUTES` e `REFRESH_TOKEN_TTL_DAYS` precisam ser inteiros positivos e usam 15 e 14 como padrões.
 - `SEARCH_RATE_LIMIT_MAXIMUM` e `SEARCH_RATE_LIMIT_WINDOW_SECONDS` definem o número máximo de buscas de vagas e a janela em segundos (padrão: 10 buscas por hora). `DRAFT_RATE_LIMIT_MAXIMUM` e `DRAFT_RATE_LIMIT_WINDOW_SECONDS` fazem o mesmo para geração de rascunhos de candidatura.
 - `AI_PROVIDER`, `AI_API_KEY` e `NEXUS_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
-- Após o cadastro, já é possível entrar com o e-mail e a senha. Nenhum serviço de e-mail é necessário para testar o fluxo local.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` e `SMTP_FROM_NAME` configuram o envio de e-mail de confirmação via SMTP. Quando `SMTP_HOST` não está definido, em desenvolvimento o link de confirmação é escrito no terminal; em produção, o envio falha de forma segura.
+- `SITE_BASE_URL` é o endereço base do site usado para montar o link de confirmação de e-mail (por exemplo, `http://127.0.0.1:5173`).
+- Após o cadastro, a conta é criada com o e-mail não verificado. Um link de confirmação é enviado por e-mail (ou escrito no terminal quando SMTP não está configurado). A pessoa precisa confirmar o e-mail antes de entrar. Nenhum serviço de e-mail é necessário para testar o fluxo local: em desenvolvimento, o link aparece no terminal.
 
 ## Problemas comuns
 

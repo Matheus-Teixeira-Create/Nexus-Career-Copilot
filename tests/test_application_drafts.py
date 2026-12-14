@@ -186,8 +186,13 @@ def draft_client(database_engine):
     app.dependency_overrides.clear()
 
 
-def _login(client: TestClient, email: str) -> dict[str, str]:
+def _login(client: TestClient, email: str, factory) -> dict[str, str]:
     assert client.post("/auth/register", json={"email": email, "password": "uma-senha-forte-123"}).status_code == 202
+    with factory() as session:
+        user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+        if user is not None:
+            user.email_verified = True
+            session.commit()
     assert client.post("/auth/login", json={"email": email, "password": "uma-senha-forte-123"}).status_code == 200
     return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
 
@@ -208,7 +213,7 @@ def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client, caplo
         vacancy_id = JobVacancyRepository().create(session, _vacancy())
 
     assert client.post("/me/application-drafts", json={"vacancy_id": str(vacancy_id)}).status_code == 401
-    ana = _login(client, "ana@example.com")
+    ana = _login(client, "ana@example.com", factory)
     with factory.begin() as session:
         ana_user = session.scalar(select(UserORM).where(UserORM.email_normalized == "ana@example.com"))
         ProfessionalProfileRepository().save(session, ana_user.id, ProfessionalProfile(name="Ana"))
@@ -223,7 +228,7 @@ def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client, caplo
     assert draft["items"] and draft["pending"]
     assert client.get("/me/application-drafts").status_code == 200
 
-    bia = _login(client, "bia@example.com")
+    bia = _login(client, "bia@example.com", factory)
     assert client.get(f"/me/application-drafts/{draft['id']}").status_code == 404
     assert client.patch(
         f"/me/application-drafts/{draft['id']}",
@@ -312,7 +317,7 @@ def test_invalid_generated_draft_returns_sanitized_error_without_partial_save(dr
     client, factory = draft_client
     with factory.begin() as session:
         vacancy_id = JobVacancyRepository().create(session, _vacancy())
-    credentials = _login(client, "validation@example.com")
+    credentials = _login(client, "validation@example.com", factory)
 
     def reject_generation(*_args, **_kwargs):
         raise DraftFactValidationError("conteúdo pessoal que não deve vazar")
