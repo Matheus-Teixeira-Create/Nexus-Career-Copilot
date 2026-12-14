@@ -34,9 +34,8 @@ function retryButton(onClick: () => void) { return <button className="button but
 
 function DashboardGlobe() {
   const { loginTransition } = useAuth();
-  const globeHandedOff = document.documentElement.dataset.loginGlobeHandoff === 'true';
   return <div className="dashboard-globe" aria-hidden="true">
-    {!loginTransition && !globeHandedOff && <iframe src="/assets/globo-3d-login.html" title="" sandbox="allow-scripts" tabIndex={-1} />}
+    {!loginTransition && <iframe src="/assets/globo-3d-login.html" title="" sandbox="allow-scripts" tabIndex={-1} />}
   </div>;
 }
 

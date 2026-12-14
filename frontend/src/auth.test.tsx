@@ -46,8 +46,8 @@ describe('tela de login e cadastro - confirmação de e-mail', () => {
     await view.type(screen.getByLabelText('Senha'), 'senha123456');
     await view.click(screen.getByRole('button', { name: 'Criar conta' }));
 
-    await waitFor(() => expect(screen.getByText('Enviamos um link de confirmação para o seu e-mail')).toBeTruthy());
-    expect(screen.getByRole('button', { name: 'Reenviar link de confirmação' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Reenviar link de confirmação' })).toBeNull();
   });
 
   it('mostra aviso de confirmação quando login retorna 428', async () => {

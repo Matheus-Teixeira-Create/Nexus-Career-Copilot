@@ -118,6 +118,7 @@ export function useAuth(): AuthValue {
 export function AuthPage() {
 
   const { signIn } = useAuth();
+  const navigate = useNavigate();
   const authArtRef = useRef<HTMLDivElement>(null);
   const loginGlobeFrameRef = useRef<HTMLIFrameElement>(null);
   const [loginGlobeReady, setLoginGlobeReady] = useState(false);
@@ -167,13 +168,14 @@ export function AuthPage() {
     }
   }, []);
 
-  async function confirmToken(token: string) {
+  const confirmToken = async (token: string) => {
     setBusy(true);
     try {
       const result = await endpoints.verifyEmail(token);
       if (result.status === 'verified') {
         setConfirmStatus('verified');
-        setConfirmMessage(result.message || 'E-mail confirmado com sucesso. Agora você pode entrar.');
+        setConfirmMessage('E-mail verificado com sucesso!');
+        window.setTimeout(() => navigate('/login', { replace: true }), 1500);
       } else {
         setConfirmStatus(result.status as ConfirmStatus);
         setConfirmMessage(result.message || 'Não foi possível confirmar o e-mail.');
@@ -184,7 +186,7 @@ export function AuthPage() {
     } finally {
       setBusy(false);
     }
-  }
+  };
 
   async function submit(event: FormEvent) {
 
@@ -196,17 +198,15 @@ export function AuthPage() {
 
       if (mode === 'register') {
 
-        const result = await endpoints.register(email, password);
+        await endpoints.register(email, password);
 
-        setNotice(result.message);
+        setNotice('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.');
         setMode('login'); setPassword('');
-        setShowResendNotice(true);
-        setResendNoticeText('Enviamos um link de confirmação para o seu e-mail');
 
       } else if (mode === 'confirm') {
 
         const result = await endpoints.resendVerification(email);
-        setNotice(result.message);
+        setNotice(result.message + ' Caso não encontre a mensagem na caixa de entrada, verifique também a pasta Spam ou Lixo eletrônico.');
 
       } else {
 

@@ -1,0 +1,151 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Globo 3D interativo</title>
+<meta name="claude:search" content="Globo terrestre realista e futurista em 3D, desenhado em pontos de luz, com continentes, cidades iluminadas, arcos de conexão entre continentes com pacotes de dados e órbitas com satélites, em verde e azul neon. Arraste para girar, use a roda do mouse ou a pinça para aproximar. Parecido com um globo de rede global.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#010b0b;--fg:#e4fff4;--dim:#9cc2b4}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#c.drag{cursor:grabbing}
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);display:flex;gap:12px;align-items:center;justify-content:center;pointer-events:none;font-size:14px;line-height:1.25;transition:opacity .8s}
+#hint.off{opacity:0}
+#hint small{display:block;color:var(--dim);font-size:14px}
+ #hint{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Globo terrestre em 3D com conexões entre continentes. Arraste para girar."></canvas>
+<div id="hint"><svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#6ff2c0" stroke-width="1.4" aria-hidden="true"><circle cx="17" cy="17" r="12"/><path d="M17 1v8M17 25v8M1 17h8M25 17h8"/><circle cx="17" cy="17" r="2.2" fill="#6ff2c0"/></svg><span>Clique e arraste<small>para explorar</small></span></div>
+<script>
+(function(){
+var cv=document.getElementById('c'),ctx=cv.getContext('2d'),hint=document.getElementById('hint');
+var D=Math.PI/180,reduce=false;
+function P(s){return s.trim().split(/\s+/).map(function(p){var q=p.split(',');return [+q[0],+q[1]];});}
+var LANDS=[
+"-168,65.5 -166,68.5 -156.5,71.3 -141,69.6 -128,70 -115,68 -108,68 -95,68 -94,61 -92,57 -85,55.5 -82,53 -79,51.5 -78.5,56 -77,60 -78,62.5 -72,61.5 -69,59 -64,60.5 -61.5,56.5 -56,52 -59,48 -64,49 -60,46 -66,44.5 -70,43.5 -70,41.7 -74,40.5 -75.5,38 -76,35 -81,31.5 -80,27 -80.5,25.2 -82,26.5 -83,29.5 -85,29.8 -89,30 -90,29 -94,29.5 -97,27.5 -97.5,24 -97.5,21 -95.5,18.8 -91,18.5 -90.5,21 -87,21.5 -87.5,18 -88.5,16 -83.5,15.2 -83.5,11 -81.5,9 -79.5,9.3 -77.3,8.5 -80,7.3 -83,8.2 -85.5,10 -87.5,13 -91,14 -94,16 -97,15.8 -101,17.5 -105,19.8 -105.5,22.5 -109,25.5 -112.5,29.5 -114.7,31.5 -114.5,30 -112,26.5 -110,23 -112,25 -114.5,28.5 -116.5,31.5 -117.2,32.5 -120.5,34.5 -122.5,37.5 -124.2,40.4 -124.5,43 -124,46.2 -124.7,48.4 -127,50.5 -130,54.5 -134,58 -138,59.5 -144,60 -148,60.5 -152,59 -157,57 -164,54.7 -160,58.5 -162,60.5 -165,62.5 -166,64.5",
+"-180,69 -175,67.5 -170,66 -170,65.6 -174,64.5 -180,65",
+"-73,78 -68,80.5 -55,82.3 -35,83.5 -20,82 -18,76 -21,72 -24,70.5 -32,68 -40,65.5 -43,60 -48,61 -51.5,64.5 -54,67 -54,70 -58,75.5 -66,76.5",
+"-85,22 -82,23 -77,21.5 -74,20 -77.5,19.8 -80,21.8","-74.5,18.5 -72,19.8 -69,19.3 -68.5,18.4 -71,17.7",
+"-24,65.5 -22,66.4 -15,66.2 -13.5,65 -18,63.4 -22.5,63.8",
+"-80,73.5 -72,71.5 -62,67.5 -65,63 -72,64 -78,65 -85,70","-118,72 -105,73 -101,70 -110,68.5 -117,69","-90,80 -70,83 -62,82 -75,78.5 -85,77",
+"-59,47.7 -56,51.5 -53,47 -55,46.8",
+"-5.5,50 1.5,51.2 1.7,53 -0.5,54.5 -2,56 -2,57.6 -3.5,58.6 -5.5,58.5 -6,56.5 -5,55 -3,54.5 -4.5,53.2 -5,51.7","-10,51.7 -6,52 -6,54.2 -8,55.2 -10,54",
+"-77.3,8.5 -75.5,10.8 -72,12 -71,11 -68,10.5 -64,10.5 -62,10.7 -60,8.5 -57,6 -53.5,5.5 -51.5,4.2 -50,1.5 -48,-1 -44,-2.5 -40,-3 -35.3,-5.5 -34.8,-8 -37,-11.5 -39,-14 -39.2,-17.7 -40.8,-21.5 -43,-23 -45,-23.8 -48.5,-26 -48.8,-28.5 -52,-32 -53.5,-34 -56,-34.8 -57.5,-36 -57,-38 -62,-39 -62.5,-41 -65,-41 -64.5,-42.8 -67.5,-46 -66,-48 -69,-51 -68.5,-53 -66,-55 -70,-55 -74,-52.5 -75.5,-48.5 -73.5,-43.5 -73.7,-39 -71.7,-33 -71.5,-29.5 -70.5,-23.5 -70.3,-18.5 -75,-15.5 -77.5,-12 -81,-6 -81,-4.5 -80,-2.5 -80.5,0.5 -78.5,2 -77.5,4 -77.5,6.5",
+"-9.5,38.7 -9,43 -8,43.8 -1.8,43.4 -1.2,46 -4.5,48.2 -1.5,48.7 1.5,50.2 3,51.2 4.5,52.8 8.5,53.7 8.8,56.5 10.5,57.7 10.5,55 12,54.2 14,54 19,54.6 21,56.5 24,57.3 24,59.3 28,60 30,60 23,60 21.5,61.5 21.5,64 25,65.3 21.5,63 17.5,62.5 18.5,60 16.5,57.5 14.5,56 12.8,55.5 11.5,58 10.5,59.5 8,58.2 5.5,59 5,61.5 8,63.5 12.5,66.5 15.5,68.8 20,70 25,71 31,70 33,69.3 41,67 44,66.2 44.5,68.5 53,68.8 60,69.5 68,69 67,71 73,72.8 80,72.5 87,75 100,77.5 105,77.8 113,74 125,73.5 130,71 140,72.5 150,71.5 160,69.7 170,70 180,69 180,65 177,62.5 170,60 166,60 163.5,56 162,54.5 160,53 158,52.5 156.7,51 156.5,53 155.8,56 157,58 160,61 156,61.5 150,59.5 143,59.3 137,54.5 141,53 141,48.5 138,46 135,43.5 131,42.5 129.5,41 128,39 129.5,36 129,35 126.5,34.5 126,37.5 124.5,39.5 122,40.5 121.5,38.8 118,39 118,37.5 120.5,36.5 121.8,36.8 119,34.5 121,32 122,30 120,26.5 117,23.5 113.5,22.2 110.5,21.3 108.5,21.7 106,19.5 108.5,16 109.3,12 107,10.5 105,8.7 104.8,10.2 102.5,12 100.5,13.3 99.5,10 100.5,7 103,4.5 104,1.4 101,2.7 100.3,3.5 98.5,8 98.3,10.5 97.7,16.5 94.5,16.2 94,19 92,21 90.5,22 88,21.8 86.5,20.2 84,18 80.5,15.5 80.2,13 79.8,10.5 77.5,8.1 76.3,10 74.8,13 73,17 72.8,20 70,21 68.5,23.5 66.5,25.3 62,25.2 57.5,25.7 56.5,27 54,26.7 51,28 48.5,30 48,29.5 50,26.5 51.2,25 51.5,24.2 54,24.2 56.4,26.3 58.5,23.5 59.8,22.5 58,20 55.5,17.5 52,16.2 48,14 45,12.8 43.3,12.6 42.8,15 41,19 38.5,23.5 36.5,26.5 35,28.2 34.8,29.5 34.3,31.3 34.9,32.8 35.8,34.8 36,36.5 32,36.2 30.5,36.5 28,36.7 27,37.5 26.5,39.3 26.5,40.2 26,40.8 23.5,40.5 22.8,39.5 24,38.2 23,36.5 21.5,36.8 21,38.3 19.5,40 19.5,41.8 16.5,43.5 13.5,45.5 12.3,44.5 14,42.5 16,41.8 18.5,40.2 16,38 15.7,40 14,41 12,42 10.5,43.5 8.7,44.4 7,43.7 4.5,43.4 3.2,42.4 3,41.8 0.5,40.5 -0.5,38.5 -2,36.7 -5.4,36 -6.5,37 -8.9,37",
+"-5.8,35.8 -2,35.1 3,36.8 10,37.3 11,35 10.2,33.5 15,32.3 20,32.1 20,30.3 25,31.8 29.5,31.1 32.3,31.3 32.5,29.9 33.5,28 35,24 37,21 37.5,18.5 39.5,15.5 43,12.5 43.3,11.7 51,11.8 51,10.3 48,5 44,1.5 41,-1.5 39.3,-4.8 40.5,-10.5 40.5,-15 37,-18 35,-20.5 35.5,-24 32.8,-26 32.5,-29 30,-31.5 27,-33.5 22,-34.2 18.5,-34.2 18,-32 16.5,-28.5 14.5,-22.5 12,-17 13.5,-12 13.5,-8.8 12,-5.5 9,-1 9.5,3.5 6,4.3 3,6.4 -1,5 -4.5,5.2 -7.5,4.4 -11.5,6.8 -13.5,9.5 -16.7,12.5 -17.5,14.7 -16.5,19.5 -17,21 -15,24.5 -13,27.5 -9.8,29.8 -9.5,32 -6.8,34",
+"49.3,-12 50.5,-15.5 49.5,-17.5 47.5,-24.8 45,-25.5 43.5,-22.5 44.3,-17 47,-15 48.5,-13.5",
+"113.5,-22 114,-26.5 115,-30.5 115,-34.3 118,-35 123,-34 126,-32.2 131,-31.5 134,-32.7 137.5,-33 138,-35.5 139.5,-36 141,-38.3 144,-38.5 146.2,-39 148,-37.8 150,-37 151.3,-33.8 153,-30 153.5,-27 153,-25.3 150.8,-22.5 148.8,-20.2 146.2,-18.8 145.3,-15 143.5,-13.5 142.5,-10.8 141.5,-13 141.5,-17 139.5,-17.5 136.8,-15.8 135.5,-12.2 132.5,-11.5 130.2,-12.4 129.5,-15 127,-14 125,-15 123,-17 121.5,-19.5 118.5,-20.4 116.5,-20.8",
+"144.8,-40.8 148.2,-40.9 147.5,-43.3 145.8,-43.5",
+"172.7,-34.5 174.5,-36.8 178.5,-37.7 177,-39.5 175,-41.5 174.7,-39.5 173,-39.3","172.7,-40.6 174,-41.5 171,-44.5 169,-46.6 166.5,-46 168,-44 170.5,-42.8",
+"130.9,34 133,35.5 136,36 137,37.2 139.5,38.5 140,40.5 141.5,41 142,39.5 141,36.5 139.8,35 137,34.6 135.5,34 133,33.9","140,41.5 140.3,43.3 142,45.4 145.4,43.4 143,42 141,42","129.8,33.2 131,33.8 132,32.5 131,31 130.2,31.2",
+"120.1,23.2 121.5,25.2 122,24.5 120.9,22","79.8,9.5 81.8,7.5 81,6 80,6 79.7,7.5",
+"95.3,5.5 98,4 104,-1.5 106,-3.5 105.8,-5.9 102,-4 98.5,0 96,3","105.2,-6.8 108,-6.3 111,-6.5 114.5,-7.8 113,-8.4 108,-7.8 106,-7.3",
+"109,1.5 111,1.8 113.5,3.5 117,7 119,5.2 117.5,1 116.5,-3.7 114,-4 110.3,-2.8 109,-1",
+"131,-1 135,-3.2 138,-1.8 144,-3.8 147,-6 150,-10.5 146,-8 143.5,-9 141,-9.1 138,-8.3 137.8,-5 133,-4",
+"120.5,18.5 122.3,18.4 122,14.5 124,13 121.5,13.8 120,16","122,7 125,9.5 126.5,7 125.5,5.8 123.5,7.5",
+"52,71.5 57,75.5 68,76.8 60,74.5 55,71.5","142,46 143.2,49.5 143,53.8 142,54 141.8,50 142.2,47",
+"-62,-64 -57,-63.5 -60,-68 -68,-72 -65,-67"].map(P);
+var WATERS=["28,41.5 28.5,44 30,45.5 33,46 35,45 37.5,47 39,46.8 38,44.5 40,43.5 41.5,41.6 38,41 34,42 31,41.2","47,45 49,46.7 53,46.5 53.5,44 51,41.5 53,40 54,37.5 50.5,37 49,38.5 49,41 47.5,43"].map(P);
+function box(p){var a=180,b=-180,c=90,d=-90;p.forEach(function(q){a=Math.min(a,q[0]);b=Math.max(b,q[0]);c=Math.min(c,q[1]);d=Math.max(d,q[1]);});return {p:p,a:a,b:b,c:c,d:d};}
+var LB=LANDS.map(box),WB=WATERS.map(box);
+function pip(lo,la,o){if(lo<o.a||lo>o.b||la<o.c||la>o.d)return false;var p=o.p,c=false;for(var i=0,j=p.length-1;i<p.length;j=i++){var A=p[i],B=p[j];if((A[1]>la)!==(B[1]>la)&&lo<(B[0]-A[0])*(la-A[1])/(B[1]-A[1])+A[0])c=!c;}return c;}
+function isLand(lo,la){if(la<-72+4*Math.sin(lo*D*2.3+1))return true;for(var i=0;i<LB.length;i++)if(pip(lo,la,LB[i])){for(var k=0;k<WB.length;k++)if(pip(lo,la,WB[k]))return false;return true;}return false;}
+/* Pontos de terra com altura */
+var N=72000,UX=[],UY=[],UZ=[],E=[],J=[];
+for(var i=0;i<N;i++){var y=1-2*(i+0.5)/N,r=Math.sqrt(1-y*y),th=i*2.399963,x=Math.cos(th)*r,z=Math.sin(th)*r,la=Math.asin(y)/D,lo=Math.atan2(x,z)/D;
+ if(!isLand(lo,la))continue;UX.push(x);UY.push(y);UZ.push(z);E.push(0);J.push(0.82+Math.random()*0.3);}
+var NP=UX.length;
+/* Cidades e rotas */
+var CITIES=[[-74,40.7,1],[-118.2,34,1],[-99.1,19.4,1],[-46.6,-23.5,1],[-58.4,-34.6,.8],[-77,-12,.6],[-0.1,51.5,1],[2.3,48.9,.8],[13.4,52.5,.7],[37.6,55.8,.9],[31.2,30,.8],[3.4,6.5,.8],[28,-26,.7],[36.8,-1.3,.6],[55.3,25.2,.8],[77.2,28.6,.9],[72.8,19,1],[103.8,1.3,.9],[116.4,39.9,1],[121.5,31.2,1],[139.7,35.7,1],[126.9,37.6,.8],[151.2,-33.9,.8],[-122.4,37.8,.9],[-87.6,41.9,.8],[-79.4,43.7,.6],[-95.4,29.8,.6],[-70.7,-33.4,.6],[-74.1,4.7,.6],[-17.4,14.7,.5],[51.4,35.7,.6],[28.9,41,.7],[100.5,13.8,.7],[106.8,-6.2,.8],[-3.7,40.4,.6],[12.5,41.9,.6],[-43.2,-22.9,.7],[18.4,-33.9,.5],[174.8,-36.9,.4],[-149.9,61.2,.3],[90.4,23.8,.6],[67,24.9,.6],[39.2,21.5,.4],[30.3,59.9,.5],[69.2,41.3,.4],[-105,39.7,.4],[-3.2,55.9,.3],[-6.3,53.3,.3]];
+var HUB=[0,1,6,8,9,13,15,17,18,20,21,22,3,10,12,2,14,4,23,29];
+var PAIRS=[[0,6],[0,3],[0,18],[1,20],[1,22],[3,10],[3,6],[6,15],[6,13],[9,18],[9,15],[15,17],[17,22],[18,20],[20,23],[13,12],[10,15],[14,10],[2,3],[0,2],[8,9],[21,22],[12,3],[16,13],[4,12],[5,3],[1,18],[7,14]];
+function ll(lo,la){var p=la*D,l=lo*D;return [Math.cos(p)*Math.sin(l),Math.sin(p),Math.cos(p)*Math.cos(l)];}
+var CV=CITIES.map(function(c){return ll(c[0],c[1]);});
+var ARCS=PAIRS.map(function(p){var a=CV[p[0]],b=CV[p[1]],w=Math.acos(Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2])));return {a:a,b:b,w:w,h:0.08+0.32*w/Math.PI,o:Math.random(),s:0.05+Math.random()*0.05};});
+var STARS=[];for(var s=0;s<220;s++)STARS.push([Math.random(),Math.random(),Math.random()*0.8+0.2]);
+var ORB=[[1.26,0.5,0.85],[1.4,-0.65,0.3],[1.18,1.1,-0.55]];
+/* Estado e tela */
+var W=0,H=0,dpr=1,cx=0,cy=0,Rr=0,zoom=1,lon0=-68,tilt=0.38,drag=false,lx=0,ly=0,vx=0,vy=0,pts={},pd=0;
+var oc=document.createElement('canvas'),octx=oc.getContext('2d'),img=null,u32=null;
+function size(){dpr=Math.min(devicePixelRatio||1,2);while(innerWidth*innerHeight*dpr*dpr>3.2e6&&dpr>1)dpr=Math.max(1,dpr-0.25);W=Math.round(innerWidth*dpr);H=Math.round(innerHeight*dpr);cv.width=W;cv.height=H;oc.width=W;oc.height=H;img=octx.createImageData(W,H);u32=new Uint32Array(img.data.buffer);cx=W/2;cy=H*0.5;}
+addEventListener('resize',size);size();
+var ca,sa,ct,st;
+function rot(x,y,z,o){var x1=x*ca+z*sa,z1=-x*sa+z*ca,y2=y*ct-z1*st,z2=y*st+z1*ct;o[0]=x1;o[1]=y2;o[2]=z2;}
+var tmp=[0,0,0],LX=-0.45,LY=0.55,LZ=0.7,LN=Math.hypot(LX,LY,LZ);LX/=LN;LY/=LN;LZ/=LN;
+function rgb(e,b){var lr,lg,lb;if(e<0.35){var k=e/0.35;lr=30+60*k;lg=215+25*k;lb=140+30*k;}else{var k2=Math.min(1,(e-0.35)/0.55);lr=90+150*k2;lg=240+15*k2;lb=170+75*k2;}return [lr*b,lg*b,lb*b];}
+function drawDots(){u32.fill(0);var sz=Math.max(2,Math.round(Rr/150));
+ for(var i=0;i<NP;i++){rot(UX[i],UY[i],UZ[i],tmp);var z=tmp[2];if(z<0.03)continue;
+  var nl=tmp[0]*LX+tmp[1]*LY+z*LZ,b=(0.32+0.85*Math.max(0,nl))*J[i]*Math.min(1,Math.pow(z*2.4,0.7));
+  var k=1+0.022*E[i],sx=(cx+Rr*tmp[0]*k)|0,sy=(cy-Rr*tmp[1]*k)|0;if(sx<0||sy<0||sx+sz>=W||sy+sz>=H)continue;
+  var c=rgb(E[i],b),cr=Math.min(255,c[0]),cg=Math.min(255,c[1]),cb=Math.min(255,c[2]),col=(255<<24)|(cb<<16)|(cg<<8)|cr;
+  for(var dy=0;dy<sz;dy++){var row=(sy+dy)*W+sx;for(var dx=0;dx<sz;dx++){var q=u32[row+dx];if(q===0||((q&255)+((q>>8)&255)+((q>>16)&255))<cr+cg+cb)u32[row+dx]=col;}}}
+ octx.putImageData(img,0,0);}
+function proj(v,k,o){rot(v[0],v[1],v[2],tmp);o[0]=cx+Rr*tmp[0]*k;o[1]=cy-Rr*tmp[1]*k;o[2]=tmp[2];o[3]=tmp[0]*tmp[0]+tmp[1]*tmp[1];}
+var pp=[0,0,0,0];
+function polyline(arr,col,wd,front){ctx.strokeStyle=col;ctx.lineWidth=wd;ctx.beginPath();var pen=false;for(var i=0;i<arr.length;i++){var q=arr[i];var vis=front?(q[2]>0||q[3]>1):(q[2]<=0&&q[3]<=1?false:true);if(!vis){pen=false;continue;}if(!pen){ctx.moveTo(q[0],q[1]);pen=true;}else ctx.lineTo(q[0],q[1]);}ctx.stroke();}
+function orbitPts(o,n,t){var out=[],cA=Math.cos(o[1]),sA=Math.sin(o[1]),cB=Math.cos(o[2]),sB=Math.sin(o[2]);for(var i=0;i<=n;i++){var a=i/n*Math.PI*2,x=Math.cos(a)*o[0],z=Math.sin(a)*o[0]*0.92,y=0;var y1=y*cA-z*sA,z1=y*sA+z*cA,x2=x*cB-y1*sB,y2=x*sB+y1*cB;out.push([cx+Rr*x2,cy-Rr*y2,z1,x2*x2+y2*y2]);}return out;}
+var t0=performance.now(),last=t0,notifiedReady=false;
+window.addEventListener('message',function(event){if(event.source===parent&&event.data&&event.data.type==='nexus-globe-ping'&&notifiedReady)parent.postMessage({type:'nexus-globe-ready'},'*');});
+function frame(now){
+ var dt=Math.min(0.05,(now-last)/1000);last=now;var t=(now-t0)/1000;
+ if(!drag){if(reduce){vx=vy=0;}else{lon0-=vx;tilt=Math.max(-1.2,Math.min(1.2,tilt+vy));vx*=0.94;vy*=0.9;lon0+=4*dt;}}
+ Rr=Math.min(W,H)*0.36*zoom;ca=Math.cos(-lon0*D);sa=Math.sin(-lon0*D);ct=Math.cos(tilt);st=Math.sin(tilt);
+ ctx.globalCompositeOperation='source-over';ctx.fillStyle='#010b0b';ctx.fillRect(0,0,W,H);
+ STARS.forEach(function(s){ctx.fillStyle='rgba(160,225,205,'+(0.25+0.4*s[2])+')';ctx.fillRect((s[0]*W)|0,(s[1]*H)|0,Math.max(1,dpr*0.9),Math.max(1,dpr*0.9));});
+ /* atmosfera externa */
+ var g=ctx.createRadialGradient(cx,cy,Rr*0.97,cx,cy,Rr*1.3);g.addColorStop(0,'rgba(60,255,205,0.55)');g.addColorStop(0.18,'rgba(35,200,225,0.25)');g.addColorStop(0.55,'rgba(20,120,170,0.07)');g.addColorStop(1,'rgba(0,0,0,0)');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,Rr*1.3,0,7);ctx.fill();
+ /* órbitas atrás do globo */
+ var orbs=ORB.map(function(o){return orbitPts(o,96);});
+ ctx.globalCompositeOperation='lighter';orbs.forEach(function(p){polyline(p,'rgba(90,250,200,0.09)',dpr*0.9,false);});
+ ctx.globalCompositeOperation='source-over';
+ /* oceano */
+ g=ctx.createRadialGradient(cx-Rr*0.3,cy-Rr*0.35,Rr*0.05,cx,cy,Rr);g.addColorStop(0,'#0d4a52');g.addColorStop(0.55,'#05222a');g.addColorStop(1,'#010d10');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,Rr,0,7);ctx.fill();
+ /* grade */
+ ctx.globalCompositeOperation='lighter';
+ for(var la=-75;la<=75;la+=15){var L=[];for(var lo=0;lo<=360;lo+=6){proj(ll(lo,la),1.001,pp);L.push(pp.slice());}polyline(L,'rgba(70,230,200,0.13)',dpr*0.8,true);}
+ for(var lo2=0;lo2<360;lo2+=15){var M=[];for(var la2=-90;la2<=90;la2+=6){proj(ll(lo2,la2),1.001,pp);M.push(pp.slice());}polyline(M,'rgba(70,230,200,0.13)',dpr*0.8,true);}
+ /* terra e relevo */
+ drawDots();ctx.drawImage(oc,0,0);
+ /* arcos: fundem nas pontas, com pulso de luz e rastro */
+ ARCS.forEach(function(A){var L=[],sw=Math.sin(A.w)||1;for(var i=0;i<=40;i++){var u=i/40,f1=Math.sin((1-u)*A.w)/sw,f2=Math.sin(u*A.w)/sw,v=[A.a[0]*f1+A.b[0]*f2,A.a[1]*f1+A.b[1]*f2,A.a[2]*f1+A.b[2]*f2];proj(v,1+A.h*Math.sin(Math.PI*u)+0.006,pp);L.push(pp.slice());}
+  var ih=Math.floor(((t*A.s+A.o)%1)*40);ctx.lineCap='round';
+  for(var j=0;j<40;j++){var q1=L[j],q2=L[j+1];if(!((q1[2]>0||q1[3]>1)&&(q2[2]>0||q2[3]>1)))continue;
+   var base=0.05+0.17*Math.sin(Math.PI*(j+0.5)/40),d=reduce?99:((ih-j)+40)%40,tl=d<13?(1-d/13):0;
+   ctx.strokeStyle='rgba(95,255,215,'+(base+tl*0.65)+')';ctx.lineWidth=dpr*(0.8+tl*1.8);ctx.beginPath();ctx.moveTo(q1[0],q1[1]);ctx.lineTo(q2[0],q2[1]);ctx.stroke();}
+  if(!reduce){var q=L[ih];if(q&&(q[2]>0||q[3]>1)){var gg=ctx.createRadialGradient(q[0],q[1],0,q[0],q[1],dpr*10);gg.addColorStop(0,'rgba(255,255,255,0.95)');gg.addColorStop(0.3,'rgba(130,255,220,0.5)');gg.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=gg;ctx.fillRect(q[0]-dpr*10,q[1]-dpr*10,dpr*20,dpr*20);}}});
+ /* cidades */
+ for(var c=0;c<CV.length;c++){proj(CV[c],1.004,pp);if(pp[2]<0.04)continue;var sz=dpr*(5+7*CITIES[c][2]),a=Math.min(1,pp[2]*2.5),pulse=reduce?1:0.75+0.25*Math.sin(t*2.2+c);
+  var gc=ctx.createRadialGradient(pp[0],pp[1],0,pp[0],pp[1],sz*pulse);gc.addColorStop(0,'rgba(255,245,190,'+0.95*a+')');gc.addColorStop(0.25,'rgba(255,205,110,'+0.55*a+')');gc.addColorStop(1,'rgba(255,170,60,0)');ctx.fillStyle=gc;ctx.fillRect(pp[0]-sz,pp[1]-sz,sz*2,sz*2);}
+ /* borda azul interna */
+ ctx.globalCompositeOperation='lighter';g=ctx.createRadialGradient(cx,cy,Rr*0.8,cx,cy,Rr*1.003);g.addColorStop(0,'rgba(40,200,255,0)');g.addColorStop(0.8,'rgba(40,200,255,0.1)');g.addColorStop(1,'rgba(90,255,235,0.6)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,Rr,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(130,255,235,0.45)';ctx.lineWidth=dpr*1.4;ctx.beginPath();ctx.arc(cx,cy,Rr,0,7);ctx.stroke();
+ /* órbitas na frente e satélites com rastro */
+ orbs.forEach(function(p,i){
+  ctx.setLineDash(i===1?[dpr*3,dpr*7]:[]);polyline(p,'rgba(120,255,220,'+(i===1?0.42:0.24)+')',dpr*(i===1?1.2:1),true);ctx.setLineDash([]);
+  if(!reduce){var n0=Math.floor((((t*(0.3+i*0.09)+i*1.7)/(Math.PI*2))%1)*96);
+   for(var k=0;k<14;k++){var q=p[((n0-k)%96+96)%96];if(q&&(q[2]>0||q[3]>1)){ctx.fillStyle='rgba(225,255,245,'+(0.95-k*0.065)+')';ctx.beginPath();ctx.arc(q[0],q[1],dpr*Math.max(0.6,2.6-k*0.15),0,7);ctx.fill();}}}});
+ ctx.globalCompositeOperation='source-over';
+ if(!notifiedReady){notifiedReady=true;parent.postMessage({type:'nexus-globe-ready'},'*');}
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+/* Interação */
+function dist(){var k=Object.keys(pts);if(k.length<2)return 0;var a=pts[k[0]],b=pts[k[1]];return Math.hypot(a.x-b.x,a.y-b.y);}
+cv.addEventListener('pointerdown',function(e){cv.setPointerCapture(e.pointerId);pts[e.pointerId]={x:e.clientX,y:e.clientY};drag=true;cv.classList.add('drag');lx=e.clientX;ly=e.clientY;pd=dist();hint.classList.add('off');});
+cv.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;pts[e.pointerId]={x:e.clientX,y:e.clientY};
+ if(Object.keys(pts).length>=2){var d=dist();if(pd&&d)zoom=Math.min(2.2,Math.max(0.7,zoom*d/pd));pd=d;return;}
+ var k=(dpr/Math.max(Rr,1))/D,dx=(e.clientX-lx)*k,dy=(e.clientY-ly)*k*D;lx=e.clientX;ly=e.clientY;vx=dx;vy=dy;lon0-=dx;tilt=Math.max(-1.2,Math.min(1.2,tilt+dy));});
+function up(e){delete pts[e.pointerId];if(!Object.keys(pts).length){drag=false;cv.classList.remove('drag');}}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',function(e){e.preventDefault();zoom=Math.min(2.2,Math.max(0.7,zoom*Math.exp(-e.deltaY*0.0012)));},{passive:false});
+})();
+</script>
+</body>
+</html>
+
+
