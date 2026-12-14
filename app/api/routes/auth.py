@@ -12,12 +12,22 @@ from app.api.dependencies import (
     get_current_principal,
     get_settings,
 )
-from app.schemas.auth import GenericMessageResponse, LoginRequest, RegisterRequest, UserResponse
+from app.schemas.auth import (
+    GenericMessageResponse,
+    LoginRequest,
+    RegisterRequest,
+    UserResponse,
+    VerifyEmailRequest,
+    ResendVerificationRequest,
+    VerifyEmailResponse,
+)
 from app.services.authentication_service import (
     AuthenticatedPrincipal,
     AuthenticationInputError,
     AuthenticationService,
     CsrfValidationError,
+    EmailNotVerifiedError,
+    EmailVerificationResult,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
 )
@@ -113,15 +123,13 @@ def register(
 ) -> GenericMessageResponse:
     _enforce_rate_limit(request, "register", str(payload.email))
     try:
-        created = service.register(payload.email, payload.password.get_secret_value())
+        service.register(payload.email, payload.password.get_secret_value())
     except AuthenticationInputError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
-    if not created:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="J\u00e1 existe uma conta com esse e-mail. Entre com sua senha ou recupere o acesso.",
-        )
-    return GenericMessageResponse(message="Cadastro processado. Tente entrar com seu e-mail e senha.")
+    return GenericMessageResponse(
+        message="Se o cadastro for novo, você receberá um e-mail de confirmação. "
+        "Verifique sua caixa de entrada e confirme antes de entrar."
+    )
 
 
 @router.post("/login", response_model=UserResponse)
@@ -140,6 +148,11 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="E-mail ou senha inválidos.",
         ) from None
+    except EmailNotVerifiedError:
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+            detail="Confirme seu e-mail antes de entrar.",
+        ) from None
     except SettingsError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -151,6 +164,44 @@ def login(
         id=credentials.user.id,
         email=credentials.user.email or "",
         created_at=credentials.user.created_at,
+    )
+
+
+@router.post("/verify-email", response_model=VerifyEmailResponse)
+def verify_email(
+    request: Request,
+    payload: VerifyEmailRequest,
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> VerifyEmailResponse:
+    result = service.verify_email(payload.token)
+    status_code = status.HTTP_200_OK
+    if result.status in ("invalid", "expired", "used"):
+        status_code = status.HTTP_400_BAD_REQUEST
+    return JSONResponse(
+        status_code=status_code,
+        content={"status": result.status, "message": result.message},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+@router.post(
+    "/resend-verification",
+    response_model=GenericMessageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def resend_verification(
+    request: Request,
+    payload: ResendVerificationRequest,
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> GenericMessageResponse:
+    _enforce_rate_limit(request, "register", str(payload.email))
+    try:
+        service.resend_verification(payload.email)
+    except AuthenticationInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    return GenericMessageResponse(
+        message="Se a conta existir e ainda não estiver verificada, "
+        "um novo link de confirmação foi enviado."
     )
 
 

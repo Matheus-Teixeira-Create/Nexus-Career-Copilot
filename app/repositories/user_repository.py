@@ -24,7 +24,7 @@ class UserRepository:
         email_normalized: str,
         password_hash: str,
         *,
-        email_verified: bool = True,
+        email_verified: bool = False,
     ) -> UserORM:
         user = UserORM(
             email=email,

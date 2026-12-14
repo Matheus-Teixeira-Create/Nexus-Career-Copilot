@@ -10,6 +10,7 @@ import type { User } from './domain';
 
 type TransitionOrigin = { left: number; top: number; width: number; height: number };
 type LoginTransition = { id: number; origin: TransitionOrigin; phrase: string };
+type ConfirmStatus = 'pending' | 'verified' | 'invalid' | 'expired' | 'used';
 
 const LOGIN_TRANSITION_PHRASES = [
   'Mudar de carreira não é começar do zero, é levar tudo o que você já aprendeu para um lugar onde isso vale ainda mais. Com o Nexus Career Copilot, cada passo da transição tem direção.',
@@ -117,11 +118,15 @@ export function useAuth(): AuthValue {
 export function AuthPage() {
 
   const { signIn } = useAuth();
+  const navigate = useNavigate();
   const authArtRef = useRef<HTMLDivElement>(null);
   const loginGlobeFrameRef = useRef<HTMLIFrameElement>(null);
   const [loginGlobeReady, setLoginGlobeReady] = useState(false);
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'confirm'>('login');
+
+  const [confirmStatus, setConfirmStatus] = useState<ConfirmStatus>('pending');
+  const [confirmMessage, setConfirmMessage] = useState('');
 
   const [email, setEmail] = useState('');
 
@@ -130,6 +135,9 @@ export function AuthPage() {
   const [notice, setNotice] = useState('');
 
   const [error, setError] = useState('');
+
+  const [showResendNotice, setShowResendNotice] = useState(false);
+  const [resendNoticeText, setResendNoticeText] = useState('');
 
   const [busy, setBusy] = useState(false);
 
@@ -151,6 +159,35 @@ export function AuthPage() {
     };
   }, []);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('token');
+    if (token) {
+      setMode('confirm');
+      void confirmToken(token);
+    }
+  }, []);
+
+  const confirmToken = async (token: string) => {
+    setBusy(true);
+    try {
+      const result = await endpoints.verifyEmail(token);
+      if (result.status === 'verified') {
+        setConfirmStatus('verified');
+        setConfirmMessage('E-mail verificado com sucesso!');
+        window.setTimeout(() => navigate('/login', { replace: true }), 1500);
+      } else {
+        setConfirmStatus(result.status as ConfirmStatus);
+        setConfirmMessage(result.message || 'Não foi possível confirmar o e-mail.');
+      }
+    } catch (cause) {
+      setConfirmStatus('invalid');
+      setConfirmMessage(cause instanceof ApiError ? cause.message : 'Link de confirmação inválido.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   async function submit(event: FormEvent) {
 
     event.preventDefault();
@@ -161,10 +198,15 @@ export function AuthPage() {
 
       if (mode === 'register') {
 
-        const result = await endpoints.register(email, password);
+        await endpoints.register(email, password);
 
-        setNotice(result.message);
+        setNotice('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.');
         setMode('login'); setPassword('');
+
+      } else if (mode === 'confirm') {
+
+        const result = await endpoints.resendVerification(email);
+        setNotice(result.message + ' Caso não encontre a mensagem na caixa de entrada, verifique também a pasta Spam ou Lixo eletrônico.');
 
       } else {
 
@@ -177,6 +219,12 @@ export function AuthPage() {
       if (mode === 'register' && cause instanceof ApiError && cause.status === 409) {
         setMode('login'); setPassword(''); setError('');
         setNotice('Já existe uma conta com esse e-mail. Entre com sua senha ou use “Esqueci minha senha”.');
+      } else if (cause instanceof ApiError && cause.status === 428) {
+        setError('');
+        setNotice('Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada ou solicite um reenvio abaixo.');
+        setMode('login');
+        setShowResendNotice(true);
+        setResendNoticeText('Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada ou solicite um reenvio abaixo.');
       } else {
         setError(cause instanceof ApiError ? cause.message : 'Não foi possível concluir. Tente novamente.');
       }
@@ -202,6 +250,34 @@ export function AuthPage() {
 
       <p className="eyebrow">PAINEL DE CARREIRA</p>
 
+      {mode === 'confirm' && <>
+        <h1>Confirmar seu e-mail</h1>
+        <p className="muted">Verifique o link enviado para sua caixa de entrada.</p>
+
+        {confirmStatus === 'verified' && (
+          <p className="notice" role="status">{confirmMessage}</p>
+        )}
+        {confirmStatus === 'invalid' && (
+          <p className="error" role="alert">{confirmMessage}</p>
+        )}
+        {confirmStatus === 'expired' && (
+          <p className="error" role="alert">{confirmMessage}</p>
+        )}
+        {confirmStatus === 'used' && (
+          <p className="notice" role="status">{confirmMessage}</p>
+        )}
+
+        <form onSubmit={submit} className="stack">
+          <label>E-mail<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+          <button className="button button-primary" disabled={busy}>{busy ? 'Aguarde…' : 'Reenviar link de confirmação'}</button>
+        </form>
+
+        <button className="text-button" onClick={() => { setMode('login'); setError(''); setNotice(''); }}>
+          Já tem conta confirmada? Entrar
+        </button>
+      </>}
+
+      {mode !== 'confirm' && <>
       <h1>{mode === 'login' ? 'Seu próximo passo começa aqui.' : 'Crie seu espaço de trabalho.'}</h1>
 
       <p className="muted">Acompanhe seu perfil, suas vagas e cada etapa da candidatura.</p>
@@ -214,7 +290,7 @@ export function AuthPage() {
 
         {mode === 'register' && <p className="field-help">Use pelo menos 6 caracteres.</p>}
 
-        {mode === 'login' && <button type="button" className="text-button forgot-password" onClick={() => { setError(''); setNotice('A recuperação de senha ainda não está configurada neste ambiente.'); }}>Esqueci minha senha</button>}
+        {mode === 'login' && <button type="button" className="text-button forgot-password" onClick={() => { setError(''); setNotice('A recuperação de senha ainda não está configurada neste ambiente.'); setShowResendNotice(false); setResendNoticeText(''); }}>Esqueci minha senha</button>}
 
         {notice && <p className="notice" role="status">{notice}</p>}
 
@@ -224,13 +300,26 @@ export function AuthPage() {
 
       </form>
 
-      <button className="text-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); }}>
+        {mode === 'login' && showResendNotice && resendNoticeText && (
+          <>
+            <p className="field-help" style={{ marginTop: '1rem' }}>
+              {resendNoticeText}{' '}
+              <button className="text-button" type="button" onClick={() => { setMode('confirm'); setError(''); setNotice(''); }}>
+                Reenviar link de confirmação
+              </button>
+            </p>
+          </>
+        )}
+
+      <button className="text-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); setShowResendNotice(false); setResendNoticeText(''); }}>
 
         {mode === 'login' ? 'Ainda não tem conta? Crie uma conta.' : 'Já tem conta? Voltar ao login'}
 
       </button>
 
       <p className="tiny muted">Sessões protegidas por cookies seguros e validação CSRF.</p>
+
+      </>}
 
     </section>
 

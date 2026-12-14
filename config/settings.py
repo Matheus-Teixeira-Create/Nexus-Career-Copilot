@@ -123,6 +123,13 @@ class Settings:
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = "lax"
     trusted_proxies: list[str] = field(default_factory=list)
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = field(default=None, repr=False)
+    smtp_from_email: str | None = None
+    smtp_from_name: str | None = "Nexus Career Copilot"
+    site_base_url: str | None = None
 
     def __post_init__(self) -> None:
         """Exige ambiente explícito também em Settings construído diretamente."""
@@ -221,6 +228,13 @@ class Settings:
             auth_cookie_secure=cookie_secure,
             auth_cookie_samesite=same_site,
             trusted_proxies=trusted_proxies,
+            smtp_host=optional_value("SMTP_HOST"),
+            smtp_port=positive_integer("SMTP_PORT", 587),
+            smtp_username=optional_value("SMTP_USERNAME"),
+            smtp_password=optional_value("SMTP_PASSWORD"),
+            smtp_from_email=optional_value("SMTP_FROM_EMAIL"),
+            smtp_from_name=optional_value("SMTP_FROM_NAME") or "Nexus Career Copilot",
+            site_base_url=optional_value("SITE_BASE_URL"),
         )
 
     def validate_authentication(self) -> None:

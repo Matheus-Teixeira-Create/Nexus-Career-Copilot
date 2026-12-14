@@ -101,7 +101,7 @@ Para iniciar a API localmente, depois de preparar o banco e aplicar as migration
 python -m uvicorn app.main:app --reload
 ```
 
-Linhas de usuário legadas sem e-mail e senha permanecem preservadas pela migration, mas não podem autenticar até uma futura vinculação explícita. Recuperação e verificação de e-mail não fazem parte desta etapa.
+Linhas de usuário legadas sem e-mail e senha permanecem preservadas pela migration, mas não podem autenticar até uma futura vinculação explícita. A confirmação de e-mail é obrigatória para entrar. Após o cadastro, a conta fica com o e-mail não verificado e um link de confirmação é enviado (ou escrito no terminal em desenvolvimento sem SMTP). A pessoa deve confirmar o e-mail antes de fazer login. Um endpoint de reenvio permite solicitar um novo link, com rate limiting por IP e por conta.
 
 ## Dados pessoais por usuário
 

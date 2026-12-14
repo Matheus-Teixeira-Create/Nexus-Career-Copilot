@@ -7,10 +7,12 @@ import secrets
 import pytest
 from fastapi import HTTPException, status
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies import get_db_session
 from app.db.base import Base
+from app.db.models import UserORM
 from app.db.session import create_database_engine, create_session_factory
 from app.main import create_app
 from app.security.rate_limiting import (
@@ -98,11 +100,16 @@ class TestUsageRateLimiter:
 
 
 class TestUsageEndpoints:
-    def _register_and_login(self, client, email):
+    def _register_and_login(self, client, email, engine):
         client.post(
             "/auth/register",
             json={"email": email, "password": "uma-senha-forte-123"},
         )
+        with create_session_factory(engine)() as session:
+            user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+            if user is not None:
+                user.email_verified = True
+                session.commit()
         response = client.post(
             "/auth/login",
             json={"email": email, "password": "uma-senha-forte-123"},
@@ -121,7 +128,7 @@ class TestUsageEndpoints:
             search_rate_limit_window_seconds=60,
         )
         with TestClient(app) as client:
-            credentials = self._register_and_login(client, "ana@example.com")
+            credentials = self._register_and_login(client, "ana@example.com", engine)
             client.cookies.set("csrf_token", credentials["csrf_token"])
             headers = {"X-CSRF-Token": credentials["csrf_token"]}
             for _ in range(2):
@@ -143,7 +150,7 @@ class TestUsageEndpoints:
             draft_rate_limit_window_seconds=60,
         )
         with TestClient(app) as client:
-            credentials = self._register_and_login(client, "bia@example.com")
+            credentials = self._register_and_login(client, "bia@example.com", engine)
             client.cookies.set("csrf_token", credentials["csrf_token"])
             headers = {"X-CSRF-Token": credentials["csrf_token"]}
             client.post(
@@ -160,9 +167,9 @@ class TestUsageEndpoints:
             assert "Retry-After" in response.headers
         engine.dispose()
 
-    def _client_for(self, app, email):
+    def _client_for(self, app, email, engine):
         client = TestClient(app)
-        credentials = self._register_and_login(client, email)
+        credentials = self._register_and_login(client, email, engine)
         client.cookies.set("csrf_token", credentials["csrf_token"])
         headers = {"X-CSRF-Token": credentials["csrf_token"]}
         return client, headers
@@ -174,8 +181,8 @@ class TestUsageEndpoints:
             search_rate_limit_maximum=1,
             search_rate_limit_window_seconds=60,
         )
-        client_ana, headers_ana = self._client_for(app, "ana@example.com")
-        client_bia, headers_bia = self._client_for(app, "bia@example.com")
+        client_ana, headers_ana = self._client_for(app, "ana@example.com", engine)
+        client_bia, headers_bia = self._client_for(app, "bia@example.com", engine)
         try:
             client_ana.post("/me/job-search", headers=headers_ana, json={})
             response_ana = client_ana.post("/me/job-search", headers=headers_ana, json={})
@@ -198,7 +205,7 @@ class TestUsageEndpoints:
         monkeypatch.setattr(app.state.usage_rate_limiter, "check", boom)
 
         with TestClient(app) as client:
-            credentials = self._register_and_login(client, "caio@example.com")
+            credentials = self._register_and_login(client, "caio@example.com", engine)
             client.cookies.set("csrf_token", credentials["csrf_token"])
             headers = {"X-CSRF-Token": credentials["csrf_token"]}
             response = client.post("/me/job-search", headers=headers, json={})

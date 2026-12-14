@@ -49,10 +49,15 @@ def nexus_client(database_engine):
     app.dependency_overrides.clear()
 
 
-def _login(client: TestClient, email: str) -> dict[str, str]:
+def _login(client: TestClient, email: str, factory) -> dict[str, str]:
     client.cookies.clear()
     password = "senha-forte-do-Nexus-123"
     assert client.post("/auth/register", json={"email": email, "password": password}).status_code == 202
+    with factory() as session:
+        user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+        if user is not None:
+            user.email_verified = True
+            session.commit()
     assert client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
     return {key: client.cookies.get(key) for key in ("access_token", "refresh_token", "csrf_token")}
 
@@ -86,7 +91,7 @@ def test_status_reports_missing_setup_and_zero_providers_explicitly(nexus_client
     assert client.get(f"/me/nexus/vacancies/{uuid4()}/compatibility").status_code == 401
     assert client.post(f"/me/nexus/vacancies/{uuid4()}/draft", json={}).status_code == 401
     assert client.get("/me/nexus/activities").status_code == 401
-    credentials = _login(client, "status-nexus@example.com")
+    credentials = _login(client, "status-nexus@example.com", factory)
     _use(client, credentials)
     response = client.get("/me/nexus/status")
     assert response.status_code == 200
@@ -104,7 +109,7 @@ def test_status_reports_missing_setup_and_zero_providers_explicitly(nexus_client
 
 def test_status_counts_only_authenticated_users_resources(nexus_client) -> None:
     client, factory = nexus_client
-    credentials = _login(client, "counts-nexus@example.com")
+    credentials = _login(client, "counts-nexus@example.com", factory)
     user_id = _user_id(factory, "counts-nexus@example.com")
     vacancy_id = _vacancy(factory)
     with factory() as session:
@@ -130,7 +135,7 @@ def test_status_counts_only_authenticated_users_resources(nexus_client) -> None:
     assert body["drafts_count"] == 1
     assert body["active_applications_count"] == 1
     assert body["providers_enabled_count"] == 0
-    other = _login(client, "counts-nexus-other@example.com")
+    other = _login(client, "counts-nexus-other@example.com", factory)
     _use(client, other)
     other_status = client.get("/me/nexus/status").json()
     assert other_status["saved_vacancies_count"] == 0
@@ -141,7 +146,7 @@ def test_status_counts_only_authenticated_users_resources(nexus_client) -> None:
 def test_search_requires_auth_csrf_strict_body_and_never_fabricates_results(nexus_client, caplog) -> None:
     client, factory = nexus_client
     _vacancy(factory, "Não deve ser inventada nem retornada sem provedor")
-    credentials = _login(client, "search-nexus@example.com")
+    credentials = _login(client, "search-nexus@example.com", factory)
     _use(client, credentials)
     assert client.post("/me/nexus/search", json={}).status_code == 403
     assert client.post("/me/nexus/search", json={}, headers={"X-CSRF-Token": "invalido"}).status_code == 403
@@ -190,7 +195,7 @@ def test_search_requires_auth_csrf_strict_body_and_never_fabricates_results(nexu
 def test_compatibility_is_read_only_and_uses_only_current_users_profile(nexus_client) -> None:
     client, factory = nexus_client
     vacancy_id = _vacancy(factory)
-    alice = _login(client, "compat-a@example.com")
+    alice = _login(client, "compat-a@example.com", factory)
     alice_id = _user_id(factory, "compat-a@example.com")
     _use(client, alice)
     missing = client.get(f"/me/nexus/vacancies/{vacancy_id}/compatibility")
@@ -210,7 +215,7 @@ def test_compatibility_is_read_only_and_uses_only_current_users_profile(nexus_cl
     assert "score" in result.json()["compatibility"]
     assert client.get(f"/me/nexus/vacancies/{uuid4()}/compatibility").status_code == 404
 
-    bob = _login(client, "compat-b@example.com")
+    bob = _login(client, "compat-b@example.com", factory)
     _use(client, bob)
     assert client.get(f"/me/nexus/vacancies/{vacancy_id}/compatibility").json()["reason_code"] == "profile_missing"
 
@@ -218,7 +223,7 @@ def test_compatibility_is_read_only_and_uses_only_current_users_profile(nexus_cl
 def test_draft_action_reuses_existing_service_and_activity_is_private(nexus_client, caplog) -> None:
     client, factory = nexus_client
     vacancy_id = _vacancy(factory, "Vaga do rascunho")
-    alice = _login(client, "draft-nexus-a@example.com")
+    alice = _login(client, "draft-nexus-a@example.com", factory)
     alice_id = _user_id(factory, "draft-nexus-a@example.com")
     with factory() as session:
         ProfessionalProfileRepository().save(
@@ -247,7 +252,7 @@ def test_draft_action_reuses_existing_service_and_activity_is_private(nexus_clie
         assert not hasattr(activity, "content")
         assert not hasattr(activity, "notes")
 
-    bob = _login(client, "draft-nexus-b@example.com")
+    bob = _login(client, "draft-nexus-b@example.com", factory)
     _use(client, bob)
     assert client.get(f"/me/application-drafts/{body['draft']['id']}").status_code == 404
     assert client.get("/me/nexus/activities").json()["items"] == []
@@ -258,7 +263,7 @@ def test_expected_draft_failure_records_only_fixed_code_without_partial_draft(
 ) -> None:
     client, factory = nexus_client
     vacancy_id = _vacancy(factory, "Falha de validação")
-    credentials = _login(client, "draft-nexus-failure@example.com")
+    credentials = _login(client, "draft-nexus-failure@example.com", factory)
     _use(client, credentials)
 
     def fail_generation(*_args, **_kwargs):
@@ -285,7 +290,7 @@ def test_expected_draft_failure_records_only_fixed_code_without_partial_draft(
 
 def test_activity_filters_pagination_and_user_id_rejection(nexus_client) -> None:
     client, factory = nexus_client
-    credentials = _login(client, "activity-nexus@example.com")
+    credentials = _login(client, "activity-nexus@example.com", factory)
     _use(client, credentials)
     headers = _csrf(credentials)
     for _ in range(3):
