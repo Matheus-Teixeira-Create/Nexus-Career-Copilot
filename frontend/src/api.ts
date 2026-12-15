@@ -4,7 +4,7 @@ import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria
 
 export class ApiError extends Error {
 
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public body?: unknown) {
 
     super(message);
 
@@ -67,6 +67,8 @@ function messageFor(status: number, path?: string): string {
   if (status === 428 && path === '/auth/login') return 'Confirme seu e-mail antes de entrar.';
   if (status === 202 && path === '/auth/register') return 'Cadastro processado. Verifique seu e-mail e confirme antes de entrar.';
   if (status === 202 && path === '/auth/resend-verification') return 'Se a conta existir e não estiver verificada, um novo link de confirmação foi enviado.';
+  if (status === 202 && path === '/auth/forgot-password') return 'Se existir uma conta com este e-mail, você receberá um link para redefinir a senha. Verifique sua caixa de entrada.';
+  if (status === 400 && path === '/auth/reset-password') return 'Não foi possível redefinir a senha. Verifique o link e tente novamente.';
 
   if (status === 403) return 'A validação de segurança falhou. Atualize a página e tente novamente.';
 
@@ -158,7 +160,15 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 
   }
 
-  if (!response.ok) throw new ApiError(response.status, messageFor(response.status, path));
+  if (!response.ok) {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    throw new ApiError(response.status, messageFor(response.status, path), body);
+  }
 
   if (response.status === 204) return undefined as T;
 
@@ -178,6 +188,13 @@ export const endpoints = {
 
   verifyEmail: (token: string) => api<{ status: string; message: string }>('/auth/verify-email', { method: 'POST', body: { token } }),
   resendVerification: (email: string) => api<{ message: string }>('/auth/resend-verification', { method: 'POST', body: { email } }),
+  forgotPassword: (email: string) => api<{ message: string }>('/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (token: string, password: string) =>
+    api<{ status: string; message: string }>('/auth/reset-password', { method: 'POST', body: { token, password } }),
+  validateResetToken: (token: string) =>
+    api<{ status: string; message: string }>('/auth/validate-reset-token?token=' + encodeURIComponent(token), {
+      method: 'GET',
+    }),
 
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
 

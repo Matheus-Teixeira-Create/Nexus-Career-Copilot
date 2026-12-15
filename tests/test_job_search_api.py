@@ -76,7 +76,7 @@ def _client(database_engine, providers=()):
 
 def _register_login(client: TestClient, email: str, factory) -> dict[str, str]:
     assert client.post(
-        "/auth/register", json={"email": email, "password": "uma-senha-forte-123"}
+        "/auth/register", json={"email": email, "password": "Uma-senha-forte-123"}
     ).status_code == 202
     with factory() as session:
         from app.db.models import UserORM
@@ -85,7 +85,7 @@ def _register_login(client: TestClient, email: str, factory) -> dict[str, str]:
             user.email_verified = True
             session.commit()
     assert client.post(
-        "/auth/login", json={"email": email, "password": "uma-senha-forte-123"}
+        "/auth/login", json={"email": email, "password": "Uma-senha-forte-123"}
     ).status_code == 200
     return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
 

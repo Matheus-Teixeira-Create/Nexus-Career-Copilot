@@ -187,13 +187,13 @@ def draft_client(database_engine):
 
 
 def _login(client: TestClient, email: str, factory) -> dict[str, str]:
-    assert client.post("/auth/register", json={"email": email, "password": "uma-senha-forte-123"}).status_code == 202
+    assert client.post("/auth/register", json={"email": email, "password": "Uma-senha-forte-123"}).status_code == 202
     with factory() as session:
         user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
         if user is not None:
             user.email_verified = True
             session.commit()
-    assert client.post("/auth/login", json={"email": email, "password": "uma-senha-forte-123"}).status_code == 200
+    assert client.post("/auth/login", json={"email": email, "password": "Uma-senha-forte-123"}).status_code == 200
     return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
 
 

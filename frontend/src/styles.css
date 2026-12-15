@@ -682,6 +682,12 @@ select { cursor: pointer; }
 }
 .auth-card { position: relative; z-index: 1; width: 100%; }
 .auth-card .forgot-password { justify-self: end; margin: -8px 0 0; }
+
+.requisitos-senha { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 5px; font-size: .78rem; line-height: 1.4; }
+.requisito { display: flex; align-items: center; gap: 8px; }
+.requisito.pendente { color: var(--danger); }
+.requisito.atendido { color: var(--accent); }
+.requisito span[aria-hidden="true"] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 760px) {
   .auth-screen {
     grid-template-columns: 1fr;

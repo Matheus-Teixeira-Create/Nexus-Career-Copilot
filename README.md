@@ -103,6 +103,46 @@ python -m uvicorn app.main:app --reload
 
 Linhas de usuário legadas sem e-mail e senha permanecem preservadas pela migration, mas não podem autenticar até uma futura vinculação explícita. A confirmação de e-mail é obrigatória para entrar. Após o cadastro, a conta fica com o e-mail não verificado e um link de confirmação é enviado (ou escrito no terminal em desenvolvimento sem SMTP). A pessoa deve confirmar o e-mail antes de fazer login. Um endpoint de reenvio permite solicitar um novo link, com rate limiting por IP e por conta.
 
+### Recuperação de senha (Issue #36)
+
+A API oferece o fluxo "Esqueci minha senha" em `/auth`:
+
+- `POST /auth/forgot-password` recebe o e-mail e responde sempre `202` com a mesma
+  mensagem genérica, exista a conta ou não, sem permitir enumeração de e-mails.
+  Se a conta existir, cria um token aleatório de 32 bytes (apenas o hash é
+  guardado), invalida tokens anteriores da conta e envia o link de redefinição
+  por e-mail. Sem SMTP, em desenvolvimento o link é escrito no terminal; em
+  produção sem SMTP, o envio falha de forma segura, sem registrar o token.
+- `POST /auth/reset-password` recebe o token e a nova senha, consome o token de
+  forma atômica (uso único), valida a senha pela política abaixo, grava o novo
+  hash Argon2id, revoga todas as sessões e refresh tokens da conta e invalida os
+  demais tokens de redefinição. Não inicia sessão: a pessoa entra em seguida.
+  Tokens inválidos, expirados e já usados retornam mensagens distintas e claras.
+  Se o e-mail ainda não estava verificado, a redefinição bem-sucedida também o
+  marca como verificado.
+
+### Política de senha (cadastro e redefinição)
+
+Uma política única, compartilhada por cadastro e redefinição de senha, é
+aplicada no backend e no frontend (valor documentado junto em
+`.env.example` e `docs/ambiente-local.md`):
+
+- constante `PASSWORD_MIN_LENGTH` (padrão 6) define o comprimento mínimo;
+- mínimo de `PASSWORD_MIN_LENGTH` caracteres, 1 minúscula, 1 maiúscula, 1
+  número e 1 símbolo (qualquer caractere que não seja letra, número nem
+  espaço);
+- limite máximo de 1024 caracteres mantido;
+- o backend valida na mesma função reaproveitável e retorna mensagem clara em
+  português nomeando o requisito falho, sem repetir a senha;
+- o login não valida a política: contas antigas com senha curta continuam
+  entrando.
+
+O frontend exibe, abaixo do campo de senha (cadastro e nova senha), uma lista
+dos requisitos que começa vermelha com ícone de "x" e fica verde com ícone de
+visto à medida que cada requisito é atendido, ao vivo e de forma independente.
+O botão fica desabilitado até todos estarem verdes (acessível: ícone, texto e
+`aria-live`).
+
 ## Dados pessoais por usuário
 
 Os endpoints `/me/search-criteria` e `/me/professional-profile` consultam e alteram somente os dados associados ao usuário autenticado. Ambos aceitam `GET`, `PUT`, `PATCH` e `DELETE`; operações de alteração exigem o cabeçalho CSRF. `PUT` substitui o recurso e cria quando ainda não existe; `PATCH` altera somente os campos enviados. O identificador usado pelos repositórios vem exclusivamente do principal extraído do token.

@@ -15,9 +15,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuthSessionORM, EmailVerificationTokenORM, UserORM
+from app.db.models import (
+    AuthSessionORM,
+    EmailVerificationTokenORM,
+    PasswordResetTokenORM,
+    UserORM,
+)
 from app.repositories.auth_session_repository import AuthSessionRepository
 from app.repositories.user_repository import UserRepository
+from app.security.password_policy import PasswordPolicyError, validate_password
 from app.security.passwords import PasswordManager, get_password_manager
 from app.security.tokens import AccessTokenManager, InvalidAccessToken, IssuedAccessToken
 from app.services.email_delivery import create_email_delivery
@@ -52,6 +58,41 @@ class EmailVerificationResult:
 
     def __repr__(self) -> str:
         return f"EmailVerificationResult(status={self.status!r}, message={self.message!r})"
+
+
+class PasswordResetResult:
+    """Resultado da redefinição de senha por token de uso único."""
+
+    def __init__(self, status: str, message: str) -> None:
+        self.status = status
+        self.message = message
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, PasswordResetResult):
+            return NotImplemented
+        return self.status == other.status and self.message == other.message
+
+    def __repr__(self) -> str:
+        return f"PasswordResetResult(status={self.status!r}, message={self.message!r})"
+
+
+class PasswordResetTokenStatus:
+    """Status de um token de redefinição, obtido SEM consumi-lo.
+
+    Nunca revela mais do que válido, inválido, expirado ou já usado.
+    """
+
+    def __init__(self, status: str, message: str) -> None:
+        self.status = status
+        self.message = message
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, PasswordResetTokenStatus):
+            return NotImplemented
+        return self.status == other.status and self.message == other.message
+
+    def __repr__(self) -> str:
+        return f"PasswordResetTokenStatus(status={self.status!r}, message={self.message!r})"
 
 
 class InvalidRefreshTokenError(ValueError):
@@ -457,10 +498,173 @@ class AuthenticationService:
                 request_id,
             )
 
-    @staticmethod
-    def _validate_new_password(password: str) -> None:
-        if not isinstance(password, str) or not 6 <= len(password) <= 1024:
-            raise AuthenticationInputError("A senha deve ter entre 6 e 1024 caracteres.")
+    def request_password_reset(self, email: str) -> None:
+        """Emite token de redefinição de senha sem revelar se o e-mail existe.
+
+        Sempre segue o mesmo fluxo visível: se a conta existir, cria o token
+        (só o hash), invalida tokens anteriores e tenta enviar o link. Falhas
+        de envio registram apenas o tipo do erro e não bloqueiam a resposta.
+        """
+        normalized_email = self.normalize_email(email)
+        user = self.users.get_by_normalized_email(self.session, normalized_email)
+        if user is None:
+            return
+
+        self._invalidate_password_reset_tokens_for_user(user.id)
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = _token_hash(raw_token)
+        expires_at = datetime.now(UTC) + timedelta(
+            hours=self.settings.password_reset_token_ttl_hours
+        )
+        token_record = PasswordResetTokenORM(
+            user_id=user.id,
+            token_hash=token_hash,
+            created_at=datetime.now(UTC),
+            expires_at=expires_at,
+            used_at=None,
+        )
+        self.session.add(token_record)
+        self.session.flush()
+        reset_link = self._build_reset_link(raw_token)
+
+        try:
+            delivery = create_email_delivery(self.settings)
+            delivery.send_reset_link(normalized_email, reset_link)
+        except Exception as error:  # noqa: BLE001 - falha de envio não bloqueia
+            request_id = getattr(self.session, "request_id", None) or secrets.token_hex(8)
+            _logger.error(
+                "Falha ao enviar e-mail de redefinição de senha (tipo=%s, request_id=%s).",
+                type(error).__name__,
+                request_id,
+            )
+
+    def validate_password_reset_token(self, token: str) -> PasswordResetTokenStatus:
+        """Valida um token de redefinição SEM consumi-lo.
+
+        Responde válido, inválido, expirado ou já usado. Não grava used_at,
+        não marca nada e não revela dados da conta além do status do token.
+        Compara datas em UTC.
+        """
+        token_hash = _token_hash(token)
+        now = datetime.now(UTC)
+
+        with _write_transaction(self.session):
+            token_record = self.session.scalars(
+                select(PasswordResetTokenORM).where(
+                    PasswordResetTokenORM.token_hash == token_hash
+                )
+            ).first()
+
+            if token_record is None:
+                return PasswordResetTokenStatus(
+                    status="invalid",
+                    message="Este token de redefinição é inválido. Solicite um novo link.",
+                )
+
+            if token_record.used_at is not None:
+                return PasswordResetTokenStatus(
+                    status="used",
+                    message="Este token de redefinição já foi utilizado. Solicite um novo link.",
+                )
+
+            if _utc(token_record.expires_at) <= now:
+                return PasswordResetTokenStatus(
+                    status="expired",
+                    message="Este token de redefinição expirou. Solicite um novo link.",
+                )
+
+        return PasswordResetTokenStatus(
+            status="valid",
+            message="Token de redefinição válido.",
+        )
+
+    def reset_password(self, token: str, new_password: str) -> PasswordResetResult:
+        """Consome o token de forma atômica e define a nova senha.
+
+        Não inicia sessão. Revoga todas as sessões e refresh tokens da conta e
+        invalida os demais tokens de redefinição. Quando o e-mail ainda não
+        estava verificado, marca email_verified (quem usou o link controla a
+        caixa de entrada).
+        """
+        try:
+            validate_password(new_password, min_length=self.settings.password_min_length)
+        except PasswordPolicyError as error:
+            return PasswordResetResult(
+                status="invalid_password",
+                message=str(error),
+            )
+
+        token_hash = _token_hash(token)
+        now = datetime.now(UTC)
+
+        with _write_transaction(self.session):
+            token_record = self.session.scalars(
+                select(PasswordResetTokenORM).where(
+                    PasswordResetTokenORM.token_hash == token_hash
+                )
+            ).first()
+
+            if token_record is None:
+                return PasswordResetResult(
+                    status="invalid",
+                    message="Este token de redefinição é inválido. Solicite um novo link.",
+                )
+
+            if token_record.used_at is not None:
+                return PasswordResetResult(
+                    status="used",
+                    message="Este token de redefinição já foi utilizado. Solicite um novo link.",
+                )
+
+            if _utc(token_record.expires_at) <= now:
+                return PasswordResetResult(
+                    status="expired",
+                    message="Este token de redefinição expirou. Solicite um novo link.",
+                )
+
+            user = self.users.get_by_id(self.session, token_record.user_id)
+            if user is None:
+                return PasswordResetResult(
+                    status="invalid",
+                    message="Este token de redefinição é inválido. Solicite um novo link.",
+                )
+
+            token_record.used_at = now
+            self._invalidate_password_reset_tokens_for_user(user.id)
+            user.password_hash = self.passwords.hash(new_password)
+            self.sessions.revoke_all_for_user(self.session, user.id, datetime.now(UTC))
+            if not user.email_verified:
+                user.email_verified = True
+            self.session.flush()
+
+        return PasswordResetResult(
+            status="verified",
+            message="Sua senha foi redefinida com sucesso. Agora entre com a nova senha.",
+        )
+
+    def _build_reset_link(self, token: str) -> str:
+        base = self.settings.site_base_url or ""
+        if base:
+            return f"{base.rstrip('/')}/nova-senha?token={token}"
+        return f"/nova-senha?token={token}"
+
+    def _invalidate_password_reset_tokens_for_user(self, user_id: UUID) -> None:
+        """Marca como usados todos os tokens de redefinição pendentes do usuário."""
+        now = datetime.now(UTC)
+        tokens = self.session.scalars(
+            select(PasswordResetTokenORM).where(
+                PasswordResetTokenORM.user_id == user_id,
+                PasswordResetTokenORM.used_at.is_(None),
+            )
+        ).all()
+        for token_record in tokens:
+            token_record.used_at = now
+
+    def _validate_new_password(self, password: str) -> None:
+        try:
+            validate_password(password, min_length=self.settings.password_min_length)
+        except PasswordPolicyError as error:
+            raise AuthenticationInputError(str(error)) from None
 
     @staticmethod
     def _csrf_values_match(cookie: str | None, header: str | None) -> bool:

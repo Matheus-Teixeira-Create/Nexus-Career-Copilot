@@ -492,6 +492,8 @@ function AppRoutes() {
 
     <Route path="/login" element={<AuthPage/>}/>
     <Route path="/confirmar-email" element={<AuthPage/>}/>
+    <Route path="/esqueci-minha-senha" element={<AuthPage/>}/>
+    <Route path="/nova-senha" element={<AuthPage/>}/>
 
 
     <Route element={<Protected/>}><Route element={<Shell/>}>

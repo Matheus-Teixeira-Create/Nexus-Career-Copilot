@@ -108,3 +108,12 @@ class AuthSessionRepository:
         self.revoke_session(session, auth_session, now)
         session.flush()
         return True
+
+    def revoke_all_for_user(self, session: Session, user_id: UUID, now: datetime) -> None:
+        """Revoga todas as sessões e refresh tokens de um usuário."""
+        auth_sessions = session.scalars(
+            select(AuthSessionORM).where(AuthSessionORM.user_id == user_id)
+        ).all()
+        for auth_session in auth_sessions:
+            self.revoke_session(session, auth_session, now)
+        session.flush()

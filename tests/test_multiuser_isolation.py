@@ -41,7 +41,7 @@ def personal_data_client(database_engine):
 def _register(client: TestClient, email: str) -> None:
     response = client.post(
         "/auth/register",
-        json={"email": email, "password": "uma-senha-forte-123"},
+        json={"email": email, "password": "Uma-senha-forte-123"},
     )
     assert response.status_code == 202
 
@@ -49,7 +49,7 @@ def _register(client: TestClient, email: str) -> None:
 def _login(client: TestClient, email: str, factory) -> dict[str, str]:
     client.post(
         "/auth/register",
-        json={"email": email, "password": "uma-senha-forte-123"},
+        json={"email": email, "password": "Uma-senha-forte-123"},
     )
     with factory() as session:
         user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
@@ -58,7 +58,7 @@ def _login(client: TestClient, email: str, factory) -> dict[str, str]:
             session.commit()
     response = client.post(
         "/auth/login",
-        json={"email": email, "password": "uma-senha-forte-123"},
+        json={"email": email, "password": "Uma-senha-forte-123"},
     )
     assert response.status_code == 200
     return {

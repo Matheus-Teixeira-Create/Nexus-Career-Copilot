@@ -125,7 +125,7 @@ def _seconds_until(window_end: datetime, now: datetime) -> int:
 
 @dataclass(frozen=True, slots=True)
 class AuthRateLimitPolicy:
-    """Limites independentes por IP e conta para cadastro e login."""
+    """Limites independentes por IP e conta para cadastro, login e redefinição de senha."""
 
     login_ip_maximum: int = 30
     login_account_maximum: int = 10
@@ -133,6 +133,9 @@ class AuthRateLimitPolicy:
     register_ip_maximum: int = 20
     register_account_maximum: int = 5
     register_window_seconds: int = 60 * 60
+    password_reset_ip_maximum: int = 30
+    password_reset_account_maximum: int = 10
+    password_reset_window_seconds: int = 15 * 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +176,10 @@ class AuthenticationRateLimiter:
             ip_maximum = self.policy.register_ip_maximum
             account_maximum = self.policy.register_account_maximum
             window = self.policy.register_window_seconds
+        elif action == "password_reset":
+            ip_maximum = self.policy.password_reset_ip_maximum
+            account_maximum = self.policy.password_reset_account_maximum
+            window = self.policy.password_reset_window_seconds
         else:
             raise ValueError("Operação de autenticação sem limite configurado.")
 
