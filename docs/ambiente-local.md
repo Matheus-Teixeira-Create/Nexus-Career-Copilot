@@ -81,7 +81,10 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `AI_PROVIDER`, `AI_API_KEY` e `NEXUS_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` e `SMTP_FROM_NAME` configuram o envio de e-mail de confirmação via SMTP. Quando `SMTP_HOST` não está definido, em desenvolvimento o link de confirmação é escrito no terminal; em produção, o envio falha de forma segura.
 - `SITE_BASE_URL` é o endereço base do site usado para montar o link de confirmação de e-mail (por exemplo, `http://127.0.0.1:5173`).
+- `PASSWORD_MIN_LENGTH` define o comprimento mínimo da senha (padrão: 6). É a mesma constante usada no backend e no frontend; veja `app/security/password_policy.py`.
+- `PASSWORD_RESET_TOKEN_TTL_HOURS` define a validade em horas do token de redefinição de senha (padrão: 1).
 - Após o cadastro, a conta é criada com o e-mail não verificado. Um link de confirmação é enviado por e-mail (ou escrito no terminal quando SMTP não está configurado). A pessoa precisa confirmar o e-mail antes de entrar. Nenhum serviço de e-mail é necessário para testar o fluxo local: em desenvolvimento, o link aparece no terminal.
+- Para recuperação de senha ("Esqueci minha senha"), em desenvolvimento sem SMTP o link de redefinição também é escrito no terminal (`LINK DE REDEFINIÇÃO DE SENHA`); em produção sem SMTP, o envio falha de forma segura, sem registrar o token.
 
 ## Problemas comuns
 

@@ -42,14 +42,14 @@ def _make_app(database_engine):
     return app
 
 
-def _register(client, email="ana@example.com", password="uma-senha-forte-123"):
+def _register(client, email="ana@example.com", password="Uma-senha-forte-123"):
     return client.post(
         "/auth/register",
         json={"email": email, "password": password},
     )
 
 
-def _login(client, email="ana@example.com", password="uma-senha-forte-123"):
+def _login(client, email="ana@example.com", password="Uma-senha-forte-123"):
     return client.post(
         "/auth/login",
         json={"email": email, "password": password},

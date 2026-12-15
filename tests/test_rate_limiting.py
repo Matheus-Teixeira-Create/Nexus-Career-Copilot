@@ -120,7 +120,7 @@ def test_login_ip_limit_ignores_untrusted_forwarded_headers(limited_client) -> N
 
 
 def test_registration_limits_are_generic_for_existing_and_new_emails(limited_client) -> None:
-    payload = {"password": "uma-senha-forte-123"}
+    payload = {"password": "Uma-senha-forte-123"}
     first = limited_client.post(
         "/auth/register", json={**payload, "email": "ana@example.com"}
     )

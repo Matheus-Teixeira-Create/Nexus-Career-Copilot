@@ -131,7 +131,7 @@ class TestRequestId:
     def test_logs_nao_contem_dados_pessoais(self, caplog):
         app = _make_app()
         sensitive_email = "usuario.senha@exemplo.com"
-        sensitive_password = "MinhaSenhaSecreta123"
+        sensitive_password = "MinhaSenhaSecreta123!"
         with TestClient(app) as client:
             with caplog.at_level(logging.ERROR):
                 # Envia dados sensíveis no corpo; qualquer erro não deve expô-los

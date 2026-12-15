@@ -11,6 +11,8 @@ import re
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.engine import make_url
 
+from app.security.password_policy import PASSWORD_MIN_LENGTH
+
 
 _LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _APP_ENVIRONMENTS = frozenset({"development", "test", "staging", "production"})
@@ -125,6 +127,8 @@ class Settings:
     trusted_proxies: list[str] = field(default_factory=list)
     smtp_host: str | None = None
     smtp_port: int = 587
+    password_min_length: int = PASSWORD_MIN_LENGTH
+    password_reset_token_ttl_hours: int = 1
     smtp_username: str | None = None
     smtp_password: str | None = field(default=None, repr=False)
     smtp_from_email: str | None = None
@@ -230,6 +234,8 @@ class Settings:
             trusted_proxies=trusted_proxies,
             smtp_host=optional_value("SMTP_HOST"),
             smtp_port=positive_integer("SMTP_PORT", 587),
+            password_min_length=positive_integer("PASSWORD_MIN_LENGTH", PASSWORD_MIN_LENGTH),
+            password_reset_token_ttl_hours=positive_integer("PASSWORD_RESET_TOKEN_TTL_HOURS", 1),
             smtp_username=optional_value("SMTP_USERNAME"),
             smtp_password=optional_value("SMTP_PASSWORD"),
             smtp_from_email=optional_value("SMTP_FROM_EMAIL"),

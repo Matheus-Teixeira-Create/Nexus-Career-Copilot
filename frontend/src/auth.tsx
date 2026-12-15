@@ -1,6 +1,6 @@
 ﻿import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { ApiError, endpoints, setUnauthorizedHandler } from './api';
 
@@ -11,6 +11,86 @@ import type { User } from './domain';
 type TransitionOrigin = { left: number; top: number; width: number; height: number };
 type LoginTransition = { id: number; origin: TransitionOrigin; phrase: string };
 type ConfirmStatus = 'pending' | 'verified' | 'invalid' | 'expired' | 'used';
+type RedefinirStatus = 'valido' | 'invalido' | 'expirado' | 'ja-usado';
+type AuthMode = 'login' | 'register' | 'confirm' | 'forgot' | 'reset';
+
+// Mesma constante do backend (config/settings.py, variável PASSWORD_MIN_LENGTH),
+// documentada junto em README.md e docs/ambiente-local.md.
+const PASSWORD_MIN_LENGTH = 6;
+
+type RequisitoSenha = {
+  id: string;
+  label: string;
+  teste: (senha: string) => boolean;
+};
+
+const REQUISITOS_SENHA: RequisitoSenha[] = [
+  {
+    id: 'comprimento',
+    label: `Pelo menos ${PASSWORD_MIN_LENGTH} caracteres`,
+    teste: (senha) => senha.length >= PASSWORD_MIN_LENGTH,
+  },
+  {
+    id: 'minuscula',
+    label: 'Uma letra minúscula',
+    teste: (senha) => /[a-z]/.test(senha),
+  },
+  {
+    id: 'maiuscula',
+    label: 'Uma letra maiúscula',
+    teste: (senha) => /[A-Z]/.test(senha),
+  },
+  {
+    id: 'numero',
+    label: 'Um número',
+    teste: (senha) => /[0-9]/.test(senha),
+  },
+  {
+    id: 'simbolo',
+    label: 'Um símbolo (não letra, número nem espaço)',
+    teste: (senha) => /[^a-zA-Z0-9\s]/.test(senha),
+  },
+];
+
+function RequisitosSenha({ senha }: { senha: string }) {
+  const avaliacao = useMemo(
+    () =>
+      REQUISITOS_SENHA.map((requisito) => ({
+        requisito,
+        atendido: requisito.teste(senha),
+      })),
+    [senha],
+  );
+  const atendidos = avaliacao.filter((item) => item.atendido).length;
+  return (
+    <>
+      <p className="field-help">Requisitos da senha</p>
+      <ul
+        className="requisitos-senha"
+        aria-live="polite"
+        aria-label="Requisitos da senha"
+      >
+        {avaliacao.map((item) => (
+          <li
+            key={item.requisito.id}
+            className={`requisito ${item.atendido ? 'atendido' : 'pendente'}`}
+            aria-label={
+              item.requisito.label +
+              ', ' +
+              (item.atendido ? 'atendido' : 'não atendido')
+            }
+          >
+            <span aria-hidden="true">{item.atendido ? '✓' : '✗'}</span>
+            {item.requisito.label}
+          </li>
+        ))}
+      </ul>
+      <p className="field-help requisitos-resumo" aria-live="polite">
+        {atendidos} de {REQUISITOS_SENHA.length} requisitos atendidos
+      </p>
+    </>
+  );
+}
 
 const LOGIN_TRANSITION_PHRASES = [
   'Mudar de carreira não é começar do zero, é levar tudo o que você já aprendeu para um lugar onde isso vale ainda mais. Com o Nexus Career Copilot, cada passo da transição tem direção.',
@@ -41,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   const navigateRef = useRef(navigate);
 
@@ -49,13 +130,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
   useEffect(() => {
-
     setUnauthorizedHandler(() => {
 
       setUser(null);
 
-      navigateRef.current('/login', { replace: true });
-
+      // Não redireciona quando a pessoa já está em uma tela pública de autenticação
+      if (location.pathname !== "/login" &&
+          location.pathname !== "/confirmar-email" &&
+          location.pathname !== "/esqueci-minha-senha" &&
+          location.pathname !== "/nova-senha") {
+        navigateRef.current('/login', { replace: true });
+      }
     });
 
     endpoints.user().then(setUser).catch((error: unknown) => {
@@ -119,14 +204,19 @@ export function AuthPage() {
 
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const authArtRef = useRef<HTMLDivElement>(null);
   const loginGlobeFrameRef = useRef<HTMLIFrameElement>(null);
   const [loginGlobeReady, setLoginGlobeReady] = useState(false);
 
-  const [mode, setMode] = useState<'login' | 'register' | 'confirm'>('login');
+  const [mode, setMode] = useState<AuthMode>('login');
 
   const [confirmStatus, setConfirmStatus] = useState<ConfirmStatus>('pending');
   const [confirmMessage, setConfirmMessage] = useState('');
+
+  const [redefinirStatus, setRedefinirStatus] = useState<RedefinirStatus | null>(null);
+  const [redefinirMensagem, setRedefinirMensagem] = useState('');
+  const [resetToken, setResetToken] = useState('');
 
   const [email, setEmail] = useState('');
 
@@ -160,13 +250,30 @@ export function AuthPage() {
   }, []);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
-    if (token) {
-      setMode('confirm');
-      void confirmToken(token);
+    if (location.pathname === '/esqueci-minha-senha') {
+      setMode('forgot');
+      return;
     }
-  }, []);
+    if (location.pathname === '/nova-senha') {
+      const match = location.search.match(/(?:^|[?& ])token=([^&]+)/);
+      const token = match?.[1];
+      if (token) {
+        setMode('reset');
+        setResetToken(token);
+      }
+      return;
+    }
+    if (location.pathname === '/confirmar-email') {
+      const match = location.search.match(/(?:^|[?& ])token=([^&]+)/);
+      const token = match?.[1];
+      if (token) {
+        setMode('confirm');
+        void confirmToken(token);
+      }
+      return;
+    }
+    setMode('login');
+  }, [location.pathname]);
 
   const confirmToken = async (token: string) => {
     setBusy(true);
@@ -188,6 +295,37 @@ export function AuthPage() {
     }
   };
 
+  function statusRedefinir(statusRemoto: string): RedefinirStatus {
+    if (statusRemoto === 'verified') return 'valido';
+    if (statusRemoto === 'expired') return 'expirado';
+    if (statusRemoto === 'used') return 'ja-usado';
+    return 'invalido';
+  }
+
+  async function redefinirSenha(event: FormEvent) {
+    event.preventDefault();
+
+    setError(''); setNotice(''); setBusy(true);
+
+    try {
+      const resultado = await endpoints.resetPassword(resetToken, password);
+      const status = statusRedefinir(resultado.status);
+      setRedefinirStatus(status);
+      setRedefinirMensagem(resultado.message || 'Senha redefinida com sucesso.');
+    } catch (cause) {
+      const apiError = cause instanceof ApiError ? cause : null;
+      const corpo = (apiError?.body as { status?: string; message?: string } | undefined);
+      const servidor = corpo?.message;
+      setRedefinirStatus(statusRedefinir(corpo?.status ?? 'invalid'));
+      setRedefinirMensagem(
+        servidor ||
+          'Não foi possível redefinir a senha. Verifique o link e tente novamente.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
 
     event.preventDefault();
@@ -207,6 +345,19 @@ export function AuthPage() {
 
         const result = await endpoints.resendVerification(email);
         setNotice(result.message + ' Caso não encontre a mensagem na caixa de entrada, verifique também a pasta Spam ou Lixo eletrônico.');
+
+      } else if (mode === 'forgot') {
+
+        await endpoints.forgotPassword(email);
+        setNotice(
+          'Se existir uma conta com este e-mail, você receberá um link para redefinir a senha. ' +
+          'Verifique sua caixa de entrada e também a pasta Spam ou Lixo eletrônico.',
+        );
+        setEmail('');
+
+      } else if (mode === 'reset') {
+
+        await redefinirSenha(event);
 
       } else {
 
@@ -234,6 +385,10 @@ export function AuthPage() {
   }
 
 
+
+  function senhaAtendeTodosRequisitos(senha: string) {
+    return REQUISITOS_SENHA.every((requisito) => requisito.teste(senha));
+  }
 
   return <main className="auth-screen">
 
@@ -277,7 +432,74 @@ export function AuthPage() {
         </button>
       </>}
 
-      {mode !== 'confirm' && <>
+      {mode === 'forgot' && <>
+        <h1>Esqueci minha senha</h1>
+        <p className="muted">Informe o e-mail da sua conta.</p>
+
+        {notice && <p className="notice" role="status">{notice}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+
+        <form onSubmit={submit} className="stack">
+          <label>E-mail<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+          <button className="button button-primary" disabled={busy}>{busy ? 'Aguarde…' : 'Enviar link de redefinição'}</button>
+        </form>
+
+        <button className="text-button" onClick={() => { setMode('login'); setError(''); setNotice(''); }}>
+          Voltar ao login
+        </button>
+      </>}
+
+      {mode === 'reset' && <>
+        <h1>Defina uma nova senha</h1>
+        <p className="muted">Use o link enviado para o seu e-mail.</p>
+
+        {redefinirStatus === 'valido' ? (
+          <>
+            <p className="notice" role="status">{redefinirMensagem || 'Senha redefinida com sucesso.'}</p>
+            <p className="notice" role="status">Agora entre com a nova senha.</p>
+            <button className="text-button" onClick={() => navigate('/login', { replace: true })}>
+              Entrar
+            </button>
+          </>
+        ) : (
+          <>
+            {redefinirMensagem && <p className="error" role="alert">{redefinirMensagem}</p>}
+
+            <form onSubmit={submit} className="stack">
+
+              <label>
+                Senha
+                <input
+                  autoComplete="new-password"
+                  type="password"
+                  minLength={PASSWORD_MIN_LENGTH}
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+
+              <RequisitosSenha senha={password} />
+
+              {error && <p className="error" role="alert">{error}</p>}
+
+              <button
+                className="button button-primary"
+                disabled={busy || !senhaAtendeTodosRequisitos(password)}
+              >
+                {busy ? 'Aguarde…' : 'Redefinir senha'}
+              </button>
+
+            </form>
+
+            <button className="text-button" onClick={() => { setMode('login'); setError(''); setNotice(''); }}>
+              Voltar ao login
+            </button>
+          </>
+        )}
+      </>}
+
+      {mode !== 'confirm' && mode !== 'forgot' && mode !== 'reset' && <>
       <h1>{mode === 'login' ? 'Seu próximo passo começa aqui.' : 'Crie seu espaço de trabalho.'}</h1>
 
       <p className="muted">Acompanhe seu perfil, suas vagas e cada etapa da candidatura.</p>
@@ -286,17 +508,29 @@ export function AuthPage() {
 
         <label>E-mail<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
 
-        <label>Senha<input autoComplete={mode === 'login' ? 'current-password' : 'new-password'} type="password" minLength={mode === 'register' ? 6 : 1} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+        <label>
+          Senha
+          <input
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            type="password"
+            minLength={mode === 'register' ? PASSWORD_MIN_LENGTH : 1}
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
 
-        {mode === 'register' && <p className="field-help">Use pelo menos 6 caracteres.</p>}
+        {mode === 'register' && <RequisitosSenha senha={password} />}
 
-        {mode === 'login' && <button type="button" className="text-button forgot-password" onClick={() => { setError(''); setNotice('A recuperação de senha ainda não está configurada neste ambiente.'); setShowResendNotice(false); setResendNoticeText(''); }}>Esqueci minha senha</button>}
+        {mode === 'login' && <button type="button" className="text-button forgot-password" onClick={() => { setError(''); setNotice(''); setShowResendNotice(false); setResendNoticeText(''); setMode('forgot'); }}>Esqueci minha senha</button>}
 
         {notice && <p className="notice" role="status">{notice}</p>}
 
         {error && <p className="error" role="alert">{error}</p>}
 
-        <button className="button button-primary" disabled={busy}>{busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}</button>
+        <button className="button button-primary" disabled={busy || (mode === 'register' && !senhaAtendeTodosRequisitos(password))}>
+          {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
+        </button>
 
       </form>
 

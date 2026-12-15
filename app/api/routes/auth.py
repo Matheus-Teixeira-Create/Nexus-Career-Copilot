@@ -16,10 +16,12 @@ from app.schemas.auth import (
     GenericMessageResponse,
     LoginRequest,
     RegisterRequest,
+    ResetPasswordRequest,
     UserResponse,
     VerifyEmailRequest,
     ResendVerificationRequest,
     VerifyEmailResponse,
+    ForgotPasswordRequest,
 )
 from app.services.authentication_service import (
     AuthenticatedPrincipal,
@@ -30,6 +32,7 @@ from app.services.authentication_service import (
     EmailVerificationResult,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
+    PasswordResetResult,
 )
 from config.settings import Settings, SettingsError
 
@@ -202,6 +205,57 @@ def resend_verification(
     return GenericMessageResponse(
         message="Se a conta existir e ainda não estiver verificada, "
         "um novo link de confirmação foi enviado."
+    )
+
+
+@router.post(
+    "/forgot-password",
+    response_model=GenericMessageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> GenericMessageResponse:
+    """Pedido de redefinição de senha.
+
+    Responde sempre 202 com a mesma mensagem genérica, exista a conta ou não,
+    sem permitir enumeração de e-mails nem diferença perceptível de resposta.
+    """
+    _enforce_rate_limit(request, "password_reset", str(payload.email))
+    service.request_password_reset(str(payload.email))
+    return GenericMessageResponse(
+        message="Se existir uma conta com este e-mail, você receberá um link "
+        "para redefinir a senha. Verifique sua caixa de entrada e também a "
+        "pasta Spam ou Lixo eletrônico."
+    )
+
+
+@router.post("/reset-password", response_model=GenericMessageResponse)
+def reset_password(
+    request: Request,
+    payload: ResetPasswordRequest,
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> GenericMessageResponse | JSONResponse:
+    """Redefinição de senha por token de uso único.
+
+    Consome o token, valida a nova senha, grava o hash Argon2id, revoga todas
+    as sessões da conta e não inicia sessão: a pessoa entra em seguida.
+    """
+    _enforce_rate_limit(request, "password_reset", "")
+    try:
+        result = service.reset_password(
+            payload.token, payload.password.get_secret_value()
+        )
+    except AuthenticationInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+    status_code = status.HTTP_200_OK if result.status == "verified" else status.HTTP_400_BAD_REQUEST
+    return JSONResponse(
+        status_code=status_code,
+        content={"status": result.status, "message": result.message},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
 
 

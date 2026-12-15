@@ -21,13 +21,20 @@ _logger = logging.getLogger(__name__)
 
 
 class EmailDelivery(Protocol):
-    """Contrato de entrega do link de confirmação de e-mail."""
+    """Contrato de entrega de links de e-mail de autenticação."""
 
     def send_confirmation_link(self, recipient_email: str, confirmation_link: str) -> None:
         """Envia o link de confirmação para o destinatário.
 
         Nunca levanta exceção em desenvolvimento sem SMTP (apenas registra no terminal).
         Em produção sem SMTP, levanta ``RuntimeError`` para falha fechada.
+        """
+
+    def send_reset_link(self, recipient_email: str, reset_link: str) -> None:
+        """Envia o link de redefinição de senha para o destinatário.
+
+        Nunca levanta exceção em desenvolvimento sem SMTP (apenas escreve o link no terminal).
+        Em produção sem SMTP, levanta ``RuntimeError`` para falha fechada, sem registrar o token.
         """
 
 
@@ -64,6 +71,33 @@ class SmtpEmailDelivery:
             server.send_message(message)
         _logger.info("E-mail de confirmação enviado via SMTP.")
 
+    def send_reset_link(self, recipient_email: str, reset_link: str) -> None:
+        if not self._settings.smtp_host or not self._settings.smtp_from_email:
+            self._fail_without_smtp()
+        if not self._settings.smtp_username or not self._settings.smtp_password:
+            self._fail_without_smtp()
+
+        message = EmailMessage()
+        message["Subject"] = "Redefinição de senha no Nexus Career Copilot"
+        message["From"] = self._format_from()
+        message["To"] = recipient_email
+        message.set_content(
+            "Olá!\n\n"
+            "Clique no link abaixo para redefinir a sua senha no Nexus Career Copilot:\n\n"
+            f"{reset_link}\n\n"
+            "O link expira em 1 hora e pode ser usado apenas uma vez.\n\n"
+            "Se você não solicitou esta redefinição, pode ignorá-lo com segurança.\n\n"
+            "— Nexus Career Copilot"
+        )
+
+        context = ssl.create_default_context()
+        with smtplib.SMTP(self._settings.smtp_host, self._settings.smtp_port) as server:
+            server.starttls(context=context)
+            if self._settings.smtp_username and self._settings.smtp_password:
+                server.login(self._settings.smtp_username, self._settings.smtp_password)
+            server.send_message(message)
+        _logger.info("E-mail de redefinição de senha enviado via SMTP.")
+
     def _format_from(self) -> str:
         name = self._settings.smtp_from_name or "Nexus Career Copilot"
         email = self._settings.smtp_from_email or ""
@@ -79,11 +113,18 @@ class SmtpEmailDelivery:
 
 
 class DevelopmentConsoleEmailDelivery:
-    """Escreve o link de confirmação no terminal (apenas desenvolvimento)."""
+    """Escreve o link de confirmação/redefinição no terminal (apenas desenvolvimento)."""
 
     def send_confirmation_link(self, recipient_email: str, confirmation_link: str) -> None:
-        # Não registra o e-mail do destinatário, nem o link/token, nem dados pessoais.
+        # Não registra o e-mail do destinatário nem dados pessoais no log.
+        print(f"LINK DE CONFIRMAÇÃO (desenvolvimento, sem SMTP): {confirmation_link}")
         _logger.info("E-mail de confirmação enviado (desenvolvimento, sem SMTP).")
+
+    def send_reset_link(self, recipient_email: str, reset_link: str) -> None:
+        # Não registra o e-mail do destinatário no log; o link é exibido no terminal
+        # apenas para desenvolvimento, sem SMTP.
+        print(f"LINK DE REDEFINIÇÃO DE SENHA (desenvolvimento, sem SMTP): {reset_link}")
+        _logger.info("E-mail de redefinição de senha enviado (desenvolvimento, sem SMTP).")
 
 
 def create_email_delivery(settings: Settings) -> EmailDelivery:

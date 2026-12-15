@@ -43,7 +43,7 @@ def auth_client(database_engine):
 def _register(client: TestClient, database_engine, email: str = "ana@example.com", verified: bool = True) -> None:
     response = client.post(
         "/auth/register",
-        json={"email": email, "password": "uma-senha-forte-123"},
+        json={"email": email, "password": "Uma-senha-forte-123"},
     )
     assert response.status_code == 202
     if verified:
@@ -57,14 +57,14 @@ def _register(client: TestClient, database_engine, email: str = "ana@example.com
 def _login(client: TestClient, email: str = "ana@example.com"):
     return client.post(
         "/auth/login",
-        json={"email": email, "password": "uma-senha-forte-123"},
+        json={"email": email, "password": "Uma-senha-forte-123"},
     )
 
 
 def test_register_normalizes_email_and_never_returns_password_hash(auth_client, database_engine) -> None:
     response = auth_client.post(
         "/auth/register",
-        json={"email": " Ana@Example.com ", "password": "uma-senha-forte-123"},
+        json={"email": " Ana@Example.com ", "password": "Uma-senha-forte-123"},
     )
     assert response.status_code == 202
     assert "e-mail" in response.json()["message"].lower()
@@ -78,7 +78,7 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         assert user.email == "ana@example.com"
         assert user.email_normalized == "ana@example.com"
         assert user.password_hash is not None
-        assert user.password_hash != "uma-senha-forte-123"
+        assert user.password_hash != "Uma-senha-forte-123"
         assert user.password_hash.startswith("$argon2id$")
         assert user.email_verified is False
 
@@ -87,12 +87,12 @@ def test_duplicate_registration_reports_conflict_and_database_uniqueness(auth_cl
     _register(auth_client, database_engine)
     first = auth_client.post(
         "/auth/register",
-        json={"email": "ANA@example.com", "password": "uma-senha-forte-123"},
+        json={"email": "ANA@example.com", "password": "Uma-senha-forte-123"},
     )
     assert first.status_code == 202
     second = auth_client.post(
         "/auth/register",
-        json={"email": "outra@example.com", "password": "uma-senha-forte-123"},
+        json={"email": "outra@example.com", "password": "Uma-senha-forte-123"},
     )
     assert second.status_code == 202
     assert first.json()["message"] == second.json()["message"]
@@ -103,7 +103,7 @@ def test_duplicate_registration_reports_conflict_and_database_uniqueness(auth_cl
 @pytest.mark.parametrize(
     "payload",
     [
-        {"email": "endereço-inválido", "password": "uma-senha-forte-123"},
+        {"email": "endereço-inválido", "password": "Uma-senha-forte-123"},
         {"email": "ana@example.com", "password": "curta"},
     ],
 )
@@ -114,7 +114,7 @@ def test_registration_validates_email_and_password(auth_client, payload) -> None
 
 def test_email_confirmation_required_for_login(auth_client, database_engine) -> None:
     email = "confirmacao@example.com"
-    password = "uma-senha-forte-123"
+    password = "Uma-senha-forte-123"
     registered = auth_client.post("/auth/register", json={"email": email, "password": password})
     assert registered.status_code == 202
 
@@ -272,6 +272,6 @@ def test_client_cannot_choose_authenticated_user_id(auth_client, database_engine
     assert forged_query.json()["id"] == own_id
     forged_body = auth_client.post(
         "/auth/register",
-        json={"user_id": other_id, "email": "c@example.com", "password": "uma-senha-forte-123"},
+        json={"user_id": other_id, "email": "c@example.com", "password": "Uma-senha-forte-123"},
     )
     assert forged_body.status_code == 422

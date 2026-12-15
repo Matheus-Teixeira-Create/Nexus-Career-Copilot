@@ -7,6 +7,12 @@ function json(status: number, value?: unknown) {
   return new Response(value === undefined ? null : JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
+const SENHA_FORTE = 'Senha123456!';
+
+function renderApp() {
+  return render(<App />);
+}
+
 describe('tela de login e cadastro - confirmação de e-mail', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/login');
@@ -21,7 +27,7 @@ describe('tela de login e cadastro - confirmação de e-mail', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     userEvent.setup();
-    render(<App/>);
+    renderApp();
     await expect(screen.findByRole('heading', { name: 'Seu próximo passo começa aqui.' })).resolves.toBeTruthy();
     expect(screen.queryByText('Ainda não confirmou seu e-mail?')).toBeNull();
     expect(screen.queryByText('Enviamos um link de confirmação para o seu e-mail')).toBeNull();
@@ -38,12 +44,12 @@ describe('tela de login e cadastro - confirmação de e-mail', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const view = userEvent.setup();
-    render(<App/>);
+    renderApp();
 
     await view.click(screen.getByRole('button', { name: /Ainda não tem conta\? Crie uma conta\./ }));
 
     await view.type(screen.getByLabelText('E-mail'), 'nova@example.com');
-    await view.type(screen.getByLabelText('Senha'), 'senha123456');
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
     await view.click(screen.getByRole('button', { name: 'Criar conta' }));
 
     await waitFor(() => expect(screen.getByText('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.')).toBeTruthy());
@@ -60,13 +66,178 @@ describe('tela de login e cadastro - confirmação de e-mail', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const view = userEvent.setup();
-    render(<App/>);
+    renderApp();
 
     await view.type(screen.getByLabelText('E-mail'), 'naoverificada@example.com');
-    await view.type(screen.getByLabelText('Senha'), 'senha123456');
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
     await view.click(screen.getByRole('button', { name: 'Entrar' }));
 
     await waitFor(() => expect(screen.getAllByText('Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada ou solicite um reenvio abaixo.')).toHaveLength(2));
     expect(screen.getByRole('button', { name: 'Reenviar link de confirmação' })).toBeTruthy();
+  });
+});
+
+describe('requisitos de senha (cadastro e nova senha)', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/login');
+  });
+
+  it('inicia todos os requisitos vermelhos e marca cada um ao vivo e de forma independente', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const view = userEvent.setup();
+    renderApp();
+
+    await view.click(screen.getByRole('button', { name: /Ainda não tem conta\? Crie uma conta\./ }));
+
+    const itens = screen.getAllByRole('listitem');
+    expect(itens).toHaveLength(5);
+    itens.forEach((item) => expect(item.className).toContain('pendente'));
+    expect(itens[0].getAttribute('aria-label')).toBe('Pelo menos 6 caracteres, não atendido');
+    expect(itens[1].getAttribute('aria-label')).toBe('Uma letra minúscula, não atendido');
+    expect(itens[2].getAttribute('aria-label')).toBe('Uma letra maiúscula, não atendido');
+    expect(itens[3].getAttribute('aria-label')).toBe('Um número, não atendido');
+    expect(itens[4].getAttribute('aria-label')).toBe('Um símbolo (não letra, número nem espaço), não atendido');
+    const criarConta = screen.getByRole('button', { name: 'Criar conta' });
+    expect((criarConta as HTMLButtonElement).disabled).toBe(true);
+
+    const senha = screen.getByLabelText('Senha');
+    await view.type(senha, 'abc');
+    const atendidos = screen.getAllByRole('listitem').filter((item) => item.className.includes('atendido'));
+    expect(atendidos).toHaveLength(1);
+    expect(atendidos[0].getAttribute('aria-label')).toBe('Uma letra minúscula, atendido');
+    expect((screen.getByRole('button', { name: 'Criar conta' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await view.clear(senha);
+    await view.type(senha, SENHA_FORTE);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Criar conta' }) as HTMLButtonElement).disabled).toBe(false));
+    screen.getAllByRole('listitem').forEach((item) => expect(item.className).toContain('atendido'));
+  });
+});
+
+describe('recuperação de senha', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/login');
+  });
+
+  it('abre o fluxo de esqueci minha senha e mostra aviso genérico após enviar', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/forgot-password') return json(202, { message: 'Se existir uma conta com este e-mail, você receberá um link para redefinir a senha. Verifique sua caixa de entrada.' });
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const view = userEvent.setup();
+    renderApp();
+
+    await view.click(screen.getByRole('button', { name: 'Esqueci minha senha' }));
+    expect(screen.queryByText('A recuperação de senha ainda não está configurada neste ambiente.')).toBeNull();
+
+    await view.type(screen.getByLabelText('E-mail'), 'qualquer@example.com');
+    await view.click(screen.getByRole('button', { name: 'Enviar link de redefinição' }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Se existir uma conta com este e-mail/)).toBeTruthy(),
+    );
+  });
+
+  it('responde igual para e-mail existente e inexistente', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/forgot-password') return json(202, { message: 'Se existir uma conta com este e-mail, você receberá um link para redefinir a senha. Verifique sua caixa de entrada.' });
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const view = userEvent.setup();
+    renderApp();
+
+    await view.click(screen.getByRole('button', { name: 'Esqueci minha senha' }));
+
+    const enviar = async (email: string) => {
+      await view.type(screen.getByLabelText('E-mail'), email);
+      await view.click(screen.getByRole('button', { name: 'Enviar link de redefinição' }));
+      const aviso = await screen.findByText(/Se existir uma conta com este e-mail/);
+      view.clear(screen.getByLabelText('E-mail'));
+      return aviso.textContent;
+    };
+
+    const avisoExistente = await enviar('ana@example.com');
+    const avisoInexistente = await enviar('naoexiste@example.com');
+    expect(avisoExistente).toBe(avisoInexistente);
+  });
+
+  it('nova senha mostra aviso de token inválido', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/reset-password') return json(400, { status: 'invalid', message: 'Este token de redefinição é inválido. Solicite um novo link.' });
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.history.pushState({}, '', '/nova-senha?token=qualquer-token');
+    const view = userEvent.setup();
+    renderApp();
+    await expect(screen.findByRole('heading', { name: 'Defina uma nova senha' })).resolves.toBeTruthy();
+    expect(screen.queryByText('recuperação de senha ainda não está configurada')).toBeNull();
+
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
+    await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este token de redefinição é inválido. Solicite um novo link.'),
+    );
+  });
+
+  it('nova senha expira e já usado mostram avisos diferentes e, após sucesso, volta ao login', async () => {
+    let chamadas = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/reset-password') {
+        chamadas += 1;
+        if (chamadas === 1) return json(400, { status: 'expired', message: 'Este token de redefinição expirou. Solicite um novo link.' });
+        if (chamadas === 2) return json(400, { status: 'used', message: 'Este token de redefinição já foi utilizado. Solicite um novo link.' });
+        return json(200, { status: 'verified', message: 'Sua senha foi redefinida com sucesso. Agora entre com a nova senha.' });
+      }
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.history.pushState({}, '', '/nova-senha?token=valido-123');
+    const view = userEvent.setup();
+    renderApp();
+
+    await expect(screen.findByRole('heading', { name: 'Defina uma nova senha' })).resolves.toBeTruthy();
+
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
+    await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este token de redefinição expirou. Solicite um novo link.'),
+    );
+
+    await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este token de redefinição já foi utilizado. Solicite um novo link.'),
+    );
+
+    await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
+    await waitFor(() =>
+      expect(screen.getByText(/Sua senha foi redefinida com sucesso/)).toBeTruthy(),
+    );
+
+    await view.click(screen.getByRole('button', { name: 'Entrar' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Seu próximo passo começa aqui.' })).toBeTruthy());
   });
 });

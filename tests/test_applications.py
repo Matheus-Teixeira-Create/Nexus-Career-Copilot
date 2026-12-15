@@ -122,7 +122,7 @@ def application_client(database_engine):
 
 def _credentials(client: TestClient, email: str, factory) -> dict[str, str]:
     client.cookies.clear()
-    password = "senha-forte-para-teste-123"
+    password = "Senha-forte-para-teste-123"
     assert client.post("/auth/register", json={"email": email, "password": password}).status_code == 202
     with factory() as session:
         user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))

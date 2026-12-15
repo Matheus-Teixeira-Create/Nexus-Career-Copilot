@@ -103,7 +103,7 @@ class TestUsageEndpoints:
     def _register_and_login(self, client, email, engine):
         client.post(
             "/auth/register",
-            json={"email": email, "password": "uma-senha-forte-123"},
+            json={"email": email, "password": "Uma-senha-forte-123"},
         )
         with create_session_factory(engine)() as session:
             user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
@@ -112,7 +112,7 @@ class TestUsageEndpoints:
                 session.commit()
         response = client.post(
             "/auth/login",
-            json={"email": email, "password": "uma-senha-forte-123"},
+            json={"email": email, "password": "Uma-senha-forte-123"},
         )
         assert response.status_code == 200
         return {
