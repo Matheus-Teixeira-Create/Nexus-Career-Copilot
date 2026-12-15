@@ -294,6 +294,74 @@ def test_resend_verification_invalidates_previous_tokens(database_engine):
         assert len(unused_tokens) == 1
         assert len(tokens) == 3
 
+def _link_from_console(capsys):
+    captured = capsys.readouterr()
+    for line in captured.out.splitlines():
+        if line.startswith("LINK DE CONFIRMAÇÃO"):
+            return line.split(": ", 1)[1].strip()
+    raise AssertionError("link de confirmação não escrito no terminal")
+
+
+def _token_from_link(link):
+    from urllib.parse import urlparse, parse_qs
+    return parse_qs(urlparse(link).query)["token"][0]
+
+
+def test_cadastro_exige_confirmacao_de_email_e_libera_apos_verificar(database_engine, capsys):
+    """E2E pela API, sem atalhos no banco: cadastro → login 428 → verify → login 200."""
+    app = _make_app(database_engine)
+    with TestClient(app) as client:
+        # 1) Cadastro com e-mail novo → 202, conta não verificada.
+        resposta = _register(client, email="novo@example.com", password="Uma-senha-forte-123")
+        assert resposta.status_code == 202
+
+        # 2) Login deve ser bloqueado com 428.
+        resposta = _login(client, email="novo@example.com", password="Uma-senha-forte-123")
+        assert resposta.status_code == 428
+        assert resposta.json()["detail"] == "Confirme seu e-mail antes de entrar."
+
+        # 3) Obtém o token de confirmação do link enviado (apenas pelo console).
+        link = _link_from_console(capsys)
+        token = _token_from_link(link)
+
+        # 4) Confirma o e-mail com o token.
+        resposta = client.post("/auth/verify-email", json={"token": token})
+        assert resposta.status_code == 200
+        assert resposta.json()["status"] == "verified"
+
+        # 5) Login agora deve funcionar (200).
+        resposta = _login(client, email="novo@example.com", password="Uma-senha-forte-123")
+        assert resposta.status_code == 200
+        assert resposta.json()["email"] == "novo@example.com"
+
+
+def test_cadastro_email_ja_existente_nao_altera_estado(database_engine):
+    """Cadastro com e-mail já existente (verificado ou não) não permite login
+    nem altera o estado da conta existente."""
+    app = _make_app(database_engine)
+    with TestClient(app) as client:
+        # Cadastra e verifica a conta existente.
+        _register(client, email="existente@example.com", password="Uma-senha-forte-123")
+        with create_session_factory(database_engine)() as session:
+            user = session.scalar(select(UserORM))
+            user.email_verified = True
+            session.commit()
+        _login(client, email="existente@example.com", password="Uma-senha-forte-123")
+        assert client.cookies.get("access_token") is not None
+
+        # Tenta cadastrar novamente com o mesmo e-mail: resposta genérica 202.
+        resposta = _register(client, email="existente@example.com", password="OutraSenha-123!")
+        assert resposta.status_code == 202
+
+        # A conta existente continua acessível com a senha original (não foi alterada).
+        resposta = _login(client, email="existente@example.com", password="Uma-senha-forte-123")
+        assert resposta.status_code == 200
+
+        # A senha nova não funciona na conta existente.
+        resposta = _login(client, email="existente@example.com", password="OutraSenha-123!")
+        assert resposta.status_code == 401
+
+
 def test_marca_contas_existentes_como_verificadas_upgrade_downgrade():
     from pathlib import Path
     from alembic import command

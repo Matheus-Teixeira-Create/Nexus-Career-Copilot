@@ -76,6 +76,25 @@ class PasswordResetResult:
         return f"PasswordResetResult(status={self.status!r}, message={self.message!r})"
 
 
+class PasswordResetTokenStatus:
+    """Status de um token de redefinição, obtido SEM consumi-lo.
+
+    Nunca revela mais do que válido, inválido, expirado ou já usado.
+    """
+
+    def __init__(self, status: str, message: str) -> None:
+        self.status = status
+        self.message = message
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, PasswordResetTokenStatus):
+            return NotImplemented
+        return self.status == other.status and self.message == other.message
+
+    def __repr__(self) -> str:
+        return f"PasswordResetTokenStatus(status={self.status!r}, message={self.message!r})"
+
+
 class InvalidRefreshTokenError(ValueError):
     """Indica refresh token inválido, expirado, revogado ou reutilizado."""
 
@@ -518,6 +537,46 @@ class AuthenticationService:
                 type(error).__name__,
                 request_id,
             )
+
+    def validate_password_reset_token(self, token: str) -> PasswordResetTokenStatus:
+        """Valida um token de redefinição SEM consumi-lo.
+
+        Responde válido, inválido, expirado ou já usado. Não grava used_at,
+        não marca nada e não revela dados da conta além do status do token.
+        Compara datas em UTC.
+        """
+        token_hash = _token_hash(token)
+        now = datetime.now(UTC)
+
+        with _write_transaction(self.session):
+            token_record = self.session.scalars(
+                select(PasswordResetTokenORM).where(
+                    PasswordResetTokenORM.token_hash == token_hash
+                )
+            ).first()
+
+            if token_record is None:
+                return PasswordResetTokenStatus(
+                    status="invalid",
+                    message="Este token de redefinição é inválido. Solicite um novo link.",
+                )
+
+            if token_record.used_at is not None:
+                return PasswordResetTokenStatus(
+                    status="used",
+                    message="Este token de redefinição já foi utilizado. Solicite um novo link.",
+                )
+
+            if _utc(token_record.expires_at) <= now:
+                return PasswordResetTokenStatus(
+                    status="expired",
+                    message="Este token de redefinição expirou. Solicite um novo link.",
+                )
+
+        return PasswordResetTokenStatus(
+            status="valid",
+            message="Token de redefinição válido.",
+        )
 
     def reset_password(self, token: str, new_password: str) -> PasswordResetResult:
         """Consome o token de forma atômica e define a nova senha.

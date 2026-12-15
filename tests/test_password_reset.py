@@ -494,6 +494,123 @@ def test_limite_armazenamento_indisponivel_responde_503(database_engine):
     assert "detalhe interno" not in resposta.text
 
 
+# --- Validação de token ao abrir (não consome) --------------------------------
+
+
+def _validate(client, token: str):
+    return client.get(f"/auth/validate-reset-token?token={token}")
+
+
+def test_validate_reset_token_valido_nao_consumo(database_engine, capsys):
+    app = _make_app(database_engine)
+    factory = create_session_factory(database_engine)
+    with TestClient(app) as client:
+        _register(client)
+        client.post("/auth/forgot-password", json={"email": "ana@example.com"})
+        token = _token_from_link(_link_from_console(capsys))
+
+    # Primeira abertura: válido, não consome.
+    with TestClient(app) as client:
+        resposta = _validate(client, token)
+    assert resposta.status_code == 200
+    assert resposta.json()["status"] == "valid"
+    assert "válido" in resposta.json()["message"].lower()
+
+    # O token continua usável para redefinir a senha.
+    with TestClient(app) as client:
+        resposta = client.post(
+            "/auth/reset-password",
+            json={"token": token, "password": "NovaSenha-999!"},
+        )
+    assert resposta.status_code == 200
+    assert resposta.json()["status"] == "verified"
+
+
+def test_validate_reset_token_invalido(database_engine):
+    app = _make_app(database_engine)
+    with TestClient(app) as client:
+        resposta = _validate(client, "token-invalido-xyz")
+    assert resposta.status_code == 400
+    assert resposta.json()["status"] == "invalid"
+
+
+def test_validate_reset_token_expirado(database_engine):
+    from app.services.authentication_service import AuthenticationService
+
+    app = _make_app(database_engine)
+    factory = create_session_factory(database_engine)
+    with TestClient(app) as client:
+        _register(client)
+    with factory() as session:
+        settings = Settings(
+            app_env="test",
+            jwt_secret_key=secrets.token_urlsafe(48),
+            auth_cookie_secure=False,
+            auth_cookie_samesite="lax",
+            smtp_host=None,
+        )
+        service = AuthenticationService(session, settings)
+        user = _user(session)
+        agora = datetime.now(timezone.utc)
+        registro = PasswordResetTokenORM(
+            user_id=user.id,
+            token_hash=hashlib.sha256(b"expirado").hexdigest(),
+            created_at=agora - timedelta(hours=2),
+            expires_at=agora - timedelta(minutes=5),
+            used_at=None,
+        )
+        session.add(registro)
+        session.commit()
+        resultado = service.validate_password_reset_token("expirado")
+    assert resultado.status == "expired"
+    assert "expirou" in resultado.message
+
+    # Pela API também (nova sessão enxerga o registro commitado).
+    with TestClient(app) as client:
+        resposta = _validate(client, "expirado")
+    assert resposta.status_code == 400
+    assert resposta.json()["status"] == "expired"
+
+
+def test_validate_reset_token_ja_usado(database_engine, capsys):
+    app = _make_app(database_engine)
+    factory = create_session_factory(database_engine)
+    with TestClient(app) as client:
+        _register(client)
+        client.post("/auth/forgot-password", json={"email": "ana@example.com"})
+        token = _token_from_link(_link_from_console(capsys))
+        client.post(
+            "/auth/reset-password",
+            json={"token": token, "password": "NovaSenha-999!"},
+        )
+
+    # Segundo acesso ao mesmo link após trocar a senha: já usado.
+    with TestClient(app) as client:
+        resposta = _validate(client, token)
+    assert resposta.status_code == 400
+    assert resposta.json()["status"] == "used"
+    assert "utilizado" in resposta.json()["message"].lower()
+
+
+def test_validate_reset_token_rate_limit(database_engine):
+    policy = AuthRateLimitPolicy(
+        login_ip_maximum=30,
+        login_account_maximum=10,
+        login_window_seconds=15 * 60,
+        register_ip_maximum=20,
+        register_account_maximum=5,
+        register_window_seconds=60 * 60,
+        password_reset_ip_maximum=3,
+        password_reset_account_maximum=3,
+        password_reset_window_seconds=60,
+    )
+    app = _make_app(database_engine, rate_limit_policy=policy)
+    with TestClient(app) as client:
+        respostas = [_validate(client, "qualquer-token") for _ in range(4)]
+    assert [r.status_code for r in respostas] == [400, 400, 400, 429]
+    assert int(respostas[-1].headers["retry-after"]) > 0
+
+
 # --- Migration ----------------------------------------------------------------
 
 

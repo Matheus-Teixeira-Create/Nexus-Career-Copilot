@@ -22,6 +22,8 @@ from app.schemas.auth import (
     ResendVerificationRequest,
     VerifyEmailResponse,
     ForgotPasswordRequest,
+    ValidateResetTokenRequest,
+    ValidateResetTokenResponse,
 )
 from app.services.authentication_service import (
     AuthenticatedPrincipal,
@@ -33,6 +35,7 @@ from app.services.authentication_service import (
     InvalidCredentialsError,
     InvalidRefreshTokenError,
     PasswordResetResult,
+    PasswordResetTokenStatus,
 )
 from config.settings import Settings, SettingsError
 
@@ -255,6 +258,30 @@ def reset_password(
     return JSONResponse(
         status_code=status_code,
         content={"status": result.status, "message": result.message},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+@router.get(
+    "/validate-reset-token",
+    response_model=ValidateResetTokenResponse,
+)
+def validate_reset_token(
+    request: Request,
+    token: str,
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> ValidateResetTokenResponse | JSONResponse:
+    """Valida um token de redefinição SEM consumi-lo.
+
+    Responde válido, inválido, expirado ou já usado, sujeito ao rate limiter
+    persistente da ação de redefinição de senha. Nunca revela dados da conta.
+    """
+    _enforce_rate_limit(request, "password_reset", "")
+    status_result = service.validate_password_reset_token(token)
+    status_code = status.HTTP_200_OK if status_result.status == "valid" else status.HTTP_400_BAD_REQUEST
+    return JSONResponse(
+        status_code=status_code,
+        content={"status": status_result.status, "message": status_result.message},
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
 

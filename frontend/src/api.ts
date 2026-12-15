@@ -191,6 +191,10 @@ export const endpoints = {
   forgotPassword: (email: string) => api<{ message: string }>('/auth/forgot-password', { method: 'POST', body: { email } }),
   resetPassword: (token: string, password: string) =>
     api<{ status: string; message: string }>('/auth/reset-password', { method: 'POST', body: { token, password } }),
+  validateResetToken: (token: string) =>
+    api<{ status: string; message: string }>('/auth/validate-reset-token?token=' + encodeURIComponent(token), {
+      method: 'GET',
+    }),
 
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
 

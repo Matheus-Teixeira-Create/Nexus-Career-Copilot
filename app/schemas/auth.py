@@ -92,3 +92,14 @@ class ResetPasswordRequest(BaseModel):
 class VerifyEmailResponse(BaseModel):
     status: str
     message: str
+
+
+class ValidateResetTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=1, max_length=128)
+
+
+class ValidateResetTokenResponse(BaseModel):
+    status: str
+    message: str

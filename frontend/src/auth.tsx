@@ -217,6 +217,10 @@ export function AuthPage() {
   const [redefinirStatus, setRedefinirStatus] = useState<RedefinirStatus | null>(null);
   const [redefinirMensagem, setRedefinirMensagem] = useState('');
   const [resetToken, setResetToken] = useState('');
+  const [validacaoTokenStatus, setValidacaoTokenStatus] = useState<
+    'validando' | 'valido' | 'invalido' | 'expirado' | 'ja-usado' | null
+  >(null);
+  const validacaoFeita = useRef(false);
 
   const [email, setEmail] = useState('');
 
@@ -249,6 +253,18 @@ export function AuthPage() {
     };
   }, []);
 
+  async function validarTokenAoAbrir(token: string) {
+    if (validacaoFeita.current) return;
+    validacaoFeita.current = true;
+    setValidacaoTokenStatus('validando');
+    try {
+      const resultado = await endpoints.validateResetToken(token);
+      setValidacaoTokenStatus(resultado.status as 'valido' | 'invalido' | 'expirado' | 'ja-usado');
+    } catch {
+      setValidacaoTokenStatus('invalido');
+    }
+  }
+
   useEffect(() => {
     if (location.pathname === '/esqueci-minha-senha') {
       setMode('forgot');
@@ -260,6 +276,9 @@ export function AuthPage() {
       if (token) {
         setMode('reset');
         setResetToken(token);
+        void validarTokenAoAbrir(token);
+      } else {
+        setValidacaoTokenStatus('invalido');
       }
       return;
     }
@@ -453,48 +472,82 @@ export function AuthPage() {
         <h1>Defina uma nova senha</h1>
         <p className="muted">Use o link enviado para o seu e-mail.</p>
 
-        {redefinirStatus === 'valido' ? (
+        {validacaoTokenStatus === 'valido' ? (
           <>
-            <p className="notice" role="status">{redefinirMensagem || 'Senha redefinida com sucesso.'}</p>
-            <p className="notice" role="status">Agora entre com a nova senha.</p>
-            <button className="text-button" onClick={() => navigate('/login', { replace: true })}>
-              Entrar
-            </button>
+            {redefinirStatus === 'valido' ? (
+              <>
+                <p className="notice" role="status">{redefinirMensagem || 'Senha redefinida com sucesso.'}</p>
+                <p className="notice" role="status">Agora entre com a nova senha.</p>
+                <button className="text-button" onClick={() => navigate('/login', { replace: true })}>
+                  Entrar
+                </button>
+              </>
+            ) : (
+              <>
+                {redefinirMensagem && <p className="error" role="alert">{redefinirMensagem}</p>}
+
+                <form onSubmit={submit} className="stack">
+
+                  <label>
+                    Senha
+                    <input
+                      autoComplete="new-password"
+                      type="password"
+                      minLength={PASSWORD_MIN_LENGTH}
+                      required
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                    />
+                  </label>
+
+                  <RequisitosSenha senha={password} />
+
+                  {error && <p className="error" role="alert">{error}</p>}
+
+                  <button
+                    className="button button-primary"
+                    disabled={busy || !senhaAtendeTodosRequisitos(password)}
+                  >
+                    {busy ? 'Aguarde…' : 'Redefinir senha'}
+                  </button>
+
+                </form>
+
+                <button className="text-button" onClick={() => { setMode('login'); setError(''); setNotice(''); }}>
+                  Voltar ao login
+                </button>
+              </>
+            )}
           </>
         ) : (
           <>
-            {redefinirMensagem && <p className="error" role="alert">{redefinirMensagem}</p>}
-
-            <form onSubmit={submit} className="stack">
-
-              <label>
-                Senha
-                <input
-                  autoComplete="new-password"
-                  type="password"
-                  minLength={PASSWORD_MIN_LENGTH}
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-
-              <RequisitosSenha senha={password} />
-
-              {error && <p className="error" role="alert">{error}</p>}
-
-              <button
-                className="button button-primary"
-                disabled={busy || !senhaAtendeTodosRequisitos(password)}
-              >
-                {busy ? 'Aguarde…' : 'Redefinir senha'}
-              </button>
-
-            </form>
-
-            <button className="text-button" onClick={() => { setMode('login'); setError(''); setNotice(''); }}>
-              Voltar ao login
-            </button>
+            {validacaoTokenStatus === 'validando' && (
+              <p className="notice" role="status">Validando seu link de redefinição…</p>
+            )}
+            {validacaoTokenStatus === 'expirado' && (
+              <>
+                <p className="error" role="alert">Este link de redefinição expirou. Solicite um novo link.</p>
+                <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
+                  Pedir novo link de redefinição
+                </button>
+              </>
+            )}
+            {validacaoTokenStatus === 'ja-usado' && (
+              <>
+                <p className="error" role="alert">Este link de redefinição já foi utilizado. Solicite um novo link.</p>
+                <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
+                  Pedir novo link de redefinição
+                </button>
+              </>
+            )}
+            {validacaoTokenStatus === 'invalido' && (
+              <>
+                <p className="error" role="alert">Este link de redefinição é inválido. Solicite um novo link.</p>
+                <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
+                  Pedir novo link de redefinição
+                </button>
+              </>
+            )}
           </>
         )}
       </>}

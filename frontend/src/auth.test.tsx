@@ -175,40 +175,118 @@ describe('recuperação de senha', () => {
     expect(avisoExistente).toBe(avisoInexistente);
   });
 
-  it('nova senha mostra aviso de token inválido', async () => {
+  function mockValidacaoReset(status: 'valido' | 'invalido' | 'expirado' | 'ja-usado') {
+    const mensagens = {
+      valido: 'Token de redefinição válido.',
+      invalido: 'Este token de redefinição é inválido. Solicite um novo link.',
+      expirado: 'Este token de redefinição expirou. Solicite um novo link.',
+      'ja-usado': 'Este token de redefinição já foi utilizado. Solicite um novo link.',
+    };
+    return json(200, { status, message: mensagens[status] });
+  }
+
+  it('nova senha mostra aviso de token inválido ao abrir', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
       if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path.startsWith('/auth/validate-reset-token')) return mockValidacaoReset('invalido');
       if (path === '/auth/reset-password') return json(400, { status: 'invalid', message: 'Este token de redefinição é inválido. Solicite um novo link.' });
       return json(404);
     });
     vi.stubGlobal('fetch', fetchMock);
 
     window.history.pushState({}, '', '/nova-senha?token=qualquer-token');
+    userEvent.setup();
+    renderApp();
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este link de redefinição é inválido. Solicite um novo link.'),
+    );
+    expect(screen.queryByLabelText('Senha')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pedir novo link de redefinição' })).toBeTruthy();
+  });
+
+  it('nova senha token expirado ao abrir mostra erro e botão de novo link', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path.startsWith('/auth/validate-reset-token')) return mockValidacaoReset('expirado');
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.history.pushState({}, '', '/nova-senha?token=expirado-123');
+    userEvent.setup();
+    renderApp();
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este link de redefinição expirou. Solicite um novo link.'),
+    );
+    expect(screen.queryByLabelText('Senha')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pedir novo link de redefinição' })).toBeTruthy();
+  });
+
+  it('nova senha token já usado ao abrir mostra erro e botão de novo link', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path.startsWith('/auth/validate-reset-token')) return mockValidacaoReset('ja-usado');
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.history.pushState({}, '', '/nova-senha?token=usado-123');
+    userEvent.setup();
+    renderApp();
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este link de redefinição já foi utilizado. Solicite um novo link.'),
+    );
+    expect(screen.queryByLabelText('Senha')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pedir novo link de redefinição' })).toBeTruthy();
+  });
+
+  it('nova senha token válido ao abrir mostra o formulário', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path.startsWith('/auth/validate-reset-token')) return mockValidacaoReset('valido');
+      if (path === '/auth/reset-password') return json(200, { status: 'verified', message: 'Sua senha foi redefinida com sucesso. Agora entre com a nova senha.' });
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.history.pushState({}, '', '/nova-senha?token=valido-123');
     const view = userEvent.setup();
     renderApp();
-    await expect(screen.findByRole('heading', { name: 'Defina uma nova senha' })).resolves.toBeTruthy();
-    expect(screen.queryByText('recuperação de senha ainda não está configurada')).toBeNull();
+
+    await waitFor(() => expect(screen.getByLabelText('Senha')).toBeTruthy());
+    expect(screen.queryByRole('alert')).toBeNull();
 
     await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
     await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
-
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain('Este token de redefinição é inválido. Solicite um novo link.'),
+      expect(screen.getByText(/Sua senha foi redefinida com sucesso/)).toBeTruthy(),
     );
+
+    await view.click(screen.getByRole('button', { name: 'Entrar' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Seu próximo passo começa aqui.' })).toBeTruthy());
   });
 
-  it('nova senha expira e já usado mostram avisos diferentes e, após sucesso, volta ao login', async () => {
+  it('nova senha mantém checagem no envio: token expira enquanto a pessoa digita', async () => {
     let chamadas = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
       if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path.startsWith('/auth/validate-reset-token')) return mockValidacaoReset('valido');
       if (path === '/auth/reset-password') {
         chamadas += 1;
         if (chamadas === 1) return json(400, { status: 'expired', message: 'Este token de redefinição expirou. Solicite um novo link.' });
-        if (chamadas === 2) return json(400, { status: 'used', message: 'Este token de redefinição já foi utilizado. Solicite um novo link.' });
         return json(200, { status: 'verified', message: 'Sua senha foi redefinida com sucesso. Agora entre com a nova senha.' });
       }
       return json(404);
@@ -219,18 +297,14 @@ describe('recuperação de senha', () => {
     const view = userEvent.setup();
     renderApp();
 
-    await expect(screen.findByRole('heading', { name: 'Defina uma nova senha' })).resolves.toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText('Senha')).toBeTruthy());
 
     await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
     await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain('Este token de redefinição expirou. Solicite um novo link.'),
     );
-
-    await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain('Este token de redefinição já foi utilizado. Solicite um novo link.'),
-    );
+    expect(screen.getByLabelText('Senha')).toBeTruthy();
 
     await view.click(screen.getByRole('button', { name: 'Redefinir senha' }));
     await waitFor(() =>
