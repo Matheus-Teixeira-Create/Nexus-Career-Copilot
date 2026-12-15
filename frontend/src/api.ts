@@ -184,7 +184,8 @@ export const endpoints = {
 
   login: (email: string, password: string) => api<User>('/auth/login', { method: 'POST', body: { email, password } }),
 
-  register: (email: string, password: string) => api<{ message: string }>('/auth/register', { method: 'POST', body: { email, password } }),
+  register: (email: string, password: string, fullName?: string, displayName?: string, phone?: string, phoneConsent?: boolean) =>
+    api<{ message: string }>('/auth/register', { method: 'POST', body: { email, password, full_name: fullName, display_name: displayName, phone, phone_consent: phoneConsent } }),
 
   verifyEmail: (token: string) => api<{ status: string; message: string }>('/auth/verify-email', { method: 'POST', body: { token } }),
   resendVerification: (email: string) => api<{ message: string }>('/auth/resend-verification', { method: 'POST', body: { email } }),
@@ -197,6 +198,17 @@ export const endpoints = {
     }),
 
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
+
+  updateProfile: (data: {
+    full_name?: string | null;
+    display_name?: string | null;
+    phone?: string | null;
+    phone_consent?: boolean | null;
+  }) =>
+    api<User>('/auth/me', { method: 'PATCH', body: data }),
+
+  deleteAccount: (password: string) =>
+    api<void>('/auth/me', { method: 'DELETE', body: { password } }),
 
   status: () => api<NexusStatus>('/me/nexus/status'),
 

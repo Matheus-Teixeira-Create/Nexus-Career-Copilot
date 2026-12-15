@@ -64,6 +64,15 @@ class UserORM(Base):
     nexus_activities: Mapped[list["NexusActivityORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    phone_consent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    phone_consent_version: Mapped[str | None] = mapped_column(
+        String(20), nullable=True
+    )
 
 
 class EmailVerificationTokenORM(Base):

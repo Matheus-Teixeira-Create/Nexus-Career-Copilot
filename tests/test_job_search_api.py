@@ -76,7 +76,13 @@ def _client(database_engine, providers=()):
 
 def _register_login(client: TestClient, email: str, factory) -> dict[str, str]:
     assert client.post(
-        "/auth/register", json={"email": email, "password": "Uma-senha-forte-123"}
+        "/auth/register",
+        json={
+            "email": email,
+            "password": "Uma-senha-forte-123",
+            "full_name": "Usuario Teste",
+            "display_name": "Usuario",
+        },
     ).status_code == 202
     with factory() as session:
         from app.db.models import UserORM

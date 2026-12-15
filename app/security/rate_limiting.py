@@ -136,6 +136,9 @@ class AuthRateLimitPolicy:
     password_reset_ip_maximum: int = 30
     password_reset_account_maximum: int = 10
     password_reset_window_seconds: int = 15 * 60
+    delete_account_ip_maximum: int = 5
+    delete_account_account_maximum: int = 3
+    delete_account_window_seconds: int = 60 * 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +183,10 @@ class AuthenticationRateLimiter:
             ip_maximum = self.policy.password_reset_ip_maximum
             account_maximum = self.policy.password_reset_account_maximum
             window = self.policy.password_reset_window_seconds
+        elif action == "delete_account":
+            ip_maximum = self.policy.delete_account_ip_maximum
+            account_maximum = self.policy.delete_account_account_maximum
+            window = self.policy.delete_account_window_seconds
         else:
             raise ValueError("Operação de autenticação sem limite configurado.")
 

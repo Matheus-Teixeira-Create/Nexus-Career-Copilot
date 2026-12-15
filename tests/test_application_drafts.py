@@ -187,7 +187,12 @@ def draft_client(database_engine):
 
 
 def _login(client: TestClient, email: str, factory) -> dict[str, str]:
-    assert client.post("/auth/register", json={"email": email, "password": "Uma-senha-forte-123"}).status_code == 202
+    assert client.post("/auth/register", json={
+        "email": email,
+        "password": "Uma-senha-forte-123",
+        "full_name": "Usuario Teste",
+        "display_name": "Usuario",
+    }).status_code == 202
     with factory() as session:
         user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
         if user is not None:

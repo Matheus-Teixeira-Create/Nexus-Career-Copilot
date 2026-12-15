@@ -11,10 +11,13 @@ from app.api.dependencies import (
     get_authentication_service,
     get_current_principal,
     get_settings,
+    require_csrf,
 )
 from app.schemas.auth import (
+    DeleteAccountRequest,
     GenericMessageResponse,
     LoginRequest,
+    MePatchRequest,
     RegisterRequest,
     ResetPasswordRequest,
     UserResponse,
@@ -25,7 +28,10 @@ from app.schemas.auth import (
     ValidateResetTokenRequest,
     ValidateResetTokenResponse,
 )
+from app.security.phone import mask_phone
 from app.services.authentication_service import (
+    PHONE_CONSENT_VERSION,
+    AuthenticatedPrincipal,
     AuthenticatedPrincipal,
     AuthenticationInputError,
     AuthenticationService,
@@ -129,7 +135,14 @@ def register(
 ) -> GenericMessageResponse:
     _enforce_rate_limit(request, "register", str(payload.email))
     try:
-        service.register(payload.email, payload.password.get_secret_value())
+        service.register(
+            payload.email,
+            payload.password.get_secret_value(),
+            full_name=payload.full_name,
+            display_name=payload.display_name,
+            phone=payload.phone,
+            phone_consent=payload.phone_consent,
+        )
     except AuthenticationInputError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     return GenericMessageResponse(
@@ -170,6 +183,10 @@ def login(
         id=credentials.user.id,
         email=credentials.user.email or "",
         created_at=credentials.user.created_at,
+        full_name=credentials.user.full_name,
+        display_name=credentials.user.display_name,
+        phone=mask_phone(credentials.user.phone_e164),
+        has_phone_consent=credentials.user.phone_consent_at is not None,
     )
 
 
@@ -358,4 +375,79 @@ def get_authenticated_user(
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
 ) -> UserResponse:
     user = principal.user
-    return UserResponse(id=user.id, email=user.email or "", created_at=user.created_at)
+    return UserResponse(
+        id=user.id,
+        email=user.email or "",
+        created_at=user.created_at,
+        full_name=user.full_name,
+        display_name=user.display_name,
+        phone=mask_phone(user.phone_e164),
+        has_phone_consent=user.phone_consent_at is not None,
+    )
+
+
+@router.patch("/me", response_model=UserResponse, dependencies=[Depends(require_csrf)])
+def update_own_profile(
+    request: Request,
+    payload: MePatchRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> UserResponse:
+    try:
+        phone_e164: str | None = None
+        if payload.phone is not None:
+            if payload.phone == "":
+                phone_e164 = None
+            else:
+                from app.security.phone import normalize_phone
+
+                try:
+                    phone_e164 = normalize_phone(payload.phone)
+                except ValueError:
+                    raise AuthenticationInputError("Telefone informado é inválido.") from None
+
+        service.users.update_profile(
+            service.session,
+            principal.user,
+            full_name=payload.full_name,
+            display_name=payload.display_name,
+            phone_e164=phone_e164,
+            phone_consent_at=datetime.now(UTC) if phone_e164 is not None else None,
+            phone_consent_version=(
+                PHONE_CONSENT_VERSION if phone_e164 is not None else None
+            ),
+        )
+    except AuthenticationInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+    user = principal.user
+    return UserResponse(
+        id=user.id,
+        email=user.email or "",
+        created_at=user.created_at,
+        full_name=user.full_name,
+        display_name=user.display_name,
+        phone=mask_phone(user.phone_e164),
+        has_phone_consent=user.phone_consent_at is not None,
+    )
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+def delete_own_account(
+    request: Request,
+    payload: DeleteAccountRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    service: AuthenticationService = Depends(get_authentication_service),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    _enforce_rate_limit(request, "delete_account", str(principal.user.email or ""))
+    try:
+        service.delete_account(principal, payload.password)
+    except AuthenticationInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _clear_auth_cookies(response, settings)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return response

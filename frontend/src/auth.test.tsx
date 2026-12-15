@@ -49,6 +49,8 @@ describe('tela de login e cadastro - confirmação de e-mail', () => {
     await view.click(screen.getByRole('button', { name: /Ainda não tem conta\? Crie uma conta\./ }));
 
     await view.type(screen.getByLabelText('E-mail'), 'nova@example.com');
+    await view.type(screen.getByLabelText('Nome completo'), 'Nova Usuario');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Nova');
     await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
     await view.click(screen.getByRole('button', { name: 'Criar conta' }));
 
@@ -115,6 +117,8 @@ describe('requisitos de senha (cadastro e nova senha)', () => {
 
     await view.clear(senha);
     await view.type(senha, SENHA_FORTE);
+    await view.type(screen.getByLabelText('Nome completo'), 'Teste');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Teste');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Criar conta' }) as HTMLButtonElement).disabled).toBe(false));
     screen.getAllByRole('listitem').forEach((item) => expect(item.className).toContain('atendido'));
   });

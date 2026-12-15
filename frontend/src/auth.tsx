@@ -224,6 +224,11 @@ export function AuthPage() {
 
   const [email, setEmail] = useState('');
 
+  const [fullName, setFullName] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [phoneConsent, setPhoneConsent] = useState(false);
+
   const [password, setPassword] = useState('');
 
   const [notice, setNotice] = useState('');
@@ -355,10 +360,10 @@ export function AuthPage() {
 
       if (mode === 'register') {
 
-        await endpoints.register(email, password);
+        await endpoints.register(email, password, fullName, displayName, phone, phoneConsent);
 
         setNotice('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.');
-        setMode('login'); setPassword('');
+        setMode('login'); setPassword(''); setFullName(''); setDisplayName(''); setPhone(''); setPhoneConsent(false);
 
       } else if (mode === 'confirm') {
 
@@ -561,6 +566,22 @@ export function AuthPage() {
 
         <label>E-mail<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
 
+        {mode === 'register' && <>
+          <label>Nome completo<input required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
+          <label>Como prefere ser chamado(a)<input required value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
+          <label>Telefone (opcional)<input autoComplete="tel" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+          {phone && <>
+            <label className="check-row">
+              <input type="checkbox" checked={phoneConsent} onChange={(event) => setPhoneConsent(event.target.checked)} required={!phoneConsent} />
+              Autorizo o Nexus a usar este número para me avisar sobre o andamento das minhas candidaturas.
+            </label>
+          </>}
+          <p className="field-help privacy-notice">
+            Coletamos seu nome, e-mail, telefone opcional e dados do currículo e das candidaturas para ajudar na sua busca de vagas e preparar suas candidaturas.
+            Você pode editar e excluir todos esses dados na área de perfil.
+          </p>
+        </>}
+
         <label>
           Senha
           <input
@@ -581,7 +602,7 @@ export function AuthPage() {
 
         {error && <p className="error" role="alert">{error}</p>}
 
-        <button className="button button-primary" disabled={busy || (mode === 'register' && !senhaAtendeTodosRequisitos(password))}>
+        <button className="button button-primary" disabled={busy || (mode === 'register' && (!senhaAtendeTodosRequisitos(password) || fullName === '' || displayName === '' || Boolean(phone && !phoneConsent)))}>
           {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
         </button>
 

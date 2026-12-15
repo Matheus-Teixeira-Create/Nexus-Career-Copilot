@@ -16,20 +16,29 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    ApplicationDraftORM,
+    ApplicationORM,
     AuthSessionORM,
     EmailVerificationTokenORM,
+    NexusActivityORM,
     PasswordResetTokenORM,
+    RefreshTokenORM,
+    SavedJobORM,
+    SearchCriteriaORM,
     UserORM,
 )
 from app.repositories.auth_session_repository import AuthSessionRepository
 from app.repositories.user_repository import UserRepository
 from app.security.password_policy import PasswordPolicyError, validate_password
 from app.security.passwords import PasswordManager, get_password_manager
+from app.security.phone import normalize_phone
 from app.security.tokens import AccessTokenManager, InvalidAccessToken, IssuedAccessToken
 from app.services.email_delivery import create_email_delivery
 from config.settings import Settings
 
 _logger = logging.getLogger(__name__)
+
+PHONE_CONSENT_VERSION = "1.0"
 
 
 class AuthenticationInputError(ValueError):
@@ -163,7 +172,16 @@ class AuthenticationService:
             raise AuthenticationInputError("Informe um endereço de e-mail válido.") from None
         return normalized.casefold()
 
-    def register(self, email: str, password: str) -> UserORM:
+    def register(
+        self,
+        email: str,
+        password: str,
+        *,
+        full_name: str | None = None,
+        display_name: str | None = None,
+        phone: str | None = None,
+        phone_consent: bool = False,
+    ) -> UserORM:
         """Cadastra uma conta não verificada e emite token de confirmação.
 
         Nunca revela se o e-mail já existe: a resposta do endpoint é sempre
@@ -173,6 +191,19 @@ class AuthenticationService:
         normalized_email = self.normalize_email(email)
         self._validate_new_password(password)
         password_hash = self.passwords.hash(password)
+
+        phone_e164: str | None = None
+        phone_consent_at: datetime | None = None
+        if phone:
+            try:
+                phone_e164 = normalize_phone(phone)
+            except ValueError:
+                raise AuthenticationInputError("Telefone informado é inválido.") from None
+            if not phone_consent:
+                raise AuthenticationInputError(
+                    "É necessário marcar o consentimento para usar o telefone informado."
+                )
+            phone_consent_at = datetime.now(UTC)
 
         user: UserORM | None = None
         is_new = False
@@ -186,6 +217,11 @@ class AuthenticationService:
                         normalized_email,
                         password_hash,
                         email_verified=False,
+                        full_name=full_name,
+                        display_name=display_name,
+                        phone_e164=phone_e164,
+                        phone_consent_at=phone_consent_at,
+                        phone_consent_version=PHONE_CONSENT_VERSION if phone_consent else None,
                     )
                     is_new = True
                 else:
@@ -216,6 +252,57 @@ class AuthenticationService:
             )
 
         return user
+
+    def delete_account(
+        self,
+        principal: AuthenticatedPrincipal,
+        password: str,
+        *,
+        email_confirmation_token: str | None = None,
+    ) -> None:
+        """Exclui a conta autenticada e todos os dados ligados em uma transação.
+
+        Exige a senha atual. Para contas sem senha (futuro login social),
+        ``email_confirmation_token`` é o caminho previsto por e-mail, ainda
+        não implementado.
+        """
+        user = principal.user
+        now = datetime.now(UTC)
+
+        with _write_transaction(self.session):
+            # Verifica a senha quando houver hash armazenado.
+            if user.password_hash:
+                if not self.passwords.verify(password, user.password_hash):
+                    raise AuthenticationInputError("Senha atual incorreta.")
+            elif email_confirmation_token is None:
+                raise AuthenticationInputError(
+                    "Conta sem senha cadastrada: confirme o e-mail para excluir a conta."
+                )
+
+            # Revoga todas as sessões e refresh tokens do usuário.
+            self.sessions.revoke_all_for_user(self.session, user.id, now)
+
+            # Exclui em cascata todos os dados relacionados ao usuário.
+            # As relationships do ORM com cascade="all, delete-orphan" cuidam
+            # da maioria; as tabelas com FK direta também são removidas.
+            for table in (
+                SearchCriteriaORM,
+                ApplicationDraftORM,
+                ApplicationORM,
+                NexusActivityORM,
+                SavedJobORM,
+                RefreshTokenORM,
+                AuthSessionORM,
+                EmailVerificationTokenORM,
+                PasswordResetTokenORM,
+            ):
+                self.session.execute(
+                    table.__table__.delete().where(table.user_id == user.id)
+                )
+
+            # Exclui o próprio usuário.
+            self.session.delete(user)
+            self.session.flush()
 
     def _create_verification_token(self, user: UserORM) -> str:
         """Gera token de 32 bytes aleatórios, armazena só o hash, validade 24 horas."""
