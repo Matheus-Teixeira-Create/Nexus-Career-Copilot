@@ -46,14 +46,119 @@ describe('tela de login e cadastro - confirmação de e-mail', () => {
     const view = userEvent.setup();
     renderApp();
 
-    await view.click(screen.getByRole('button', { name: /Ainda não tem conta\? Crie uma conta\./ }));
+    const botoesCadastrar = screen.getAllByRole('button', {
+      name: /Ainda não tem conta\? Crie uma conta\./,
+    });
+    expect(botoesCadastrar.length).toBeGreaterThan(0);
+    await view.click(botoesCadastrar[0]);
 
     await view.type(screen.getByLabelText('E-mail'), 'nova@example.com');
+    await view.type(screen.getByLabelText('Nome completo'), 'Nova Usuario');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Nova');
     await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
     await view.click(screen.getByRole('button', { name: 'Criar conta' }));
 
     await waitFor(() => expect(screen.getByText('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.')).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Reenviar link de confirmação' })).toBeNull();
+  });
+
+  it('cadastra com telefone e consentimento marcado, enviando dados corretos', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(_input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/register') {
+        const body = init?.body ? JSON.parse(init.body as string) : undefined;
+        expect(body?.phone).toBe('+5511999995678');
+        expect(body?.phone_consent).toBe(true);
+        return json(202, { message: 'Cadastro processado. Verifique seu e-mail e confirme antes de entrar.' });
+      }
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const view = userEvent.setup();
+    renderApp();
+
+    await view.click(screen.getByRole('button', { name: /Ainda não tem conta\? Crie uma conta\./ }));
+
+    await view.type(screen.getByLabelText('E-mail'), 'nova@example.com');
+    await view.type(screen.getByLabelText('Nome completo'), 'Nova Usuario');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Nova');
+    await view.type(screen.getByLabelText('Telefone (opcional)'), '11999995678');
+    
+    // A caixa de consentimento aparece apenas quando há telefone
+    await view.click(screen.getByRole('checkbox', { name: /Autorizo o Nexus a usar este número/ }));
+    
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
+    await view.click(screen.getByRole('button', { name: 'Criar conta' }));
+
+    await waitFor(() => expect(screen.getByText('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.')).toBeTruthy());
+    
+    // Verifica que a requisição foi feita para /auth/register
+    const registerCalls = (fetchMock.mock.calls as unknown as Array<{ 0: RequestInfo | URL }>).filter(
+      (call) => String(call[0]) === '/auth/register'
+    );
+    expect(registerCalls).toHaveLength(1);
+  });
+
+  it('cadastro com telefone mas sem consentimento nao envia a requisicao (bloqueado pelo form)', async () => {
+    const fetchMock = vi.fn(async () => json(202, { message: 'ok' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const view = userEvent.setup();
+    renderApp();
+
+    await view.click(screen.getByRole('button', { name: /Ainda não tem conta\? Crie uma conta\./ }));
+
+    await view.type(screen.getByLabelText('E-mail'), 'nova@example.com');
+    await view.type(screen.getByLabelText('Nome completo'), 'Nova Usuario');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Nova');
+    await view.type(screen.getByLabelText('Telefone (opcional)'), '11999995678');
+    // Nao marca o checkbox de consentimento
+    
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
+    
+    // O botao deve ficar desabilitado porque telefone esta preenchido mas consentimento nao
+    const criarConta = screen.getByRole('button', { name: 'Criar conta' });
+    expect((criarConta as HTMLButtonElement).disabled).toBe(true);
+    
+    // Nao deve haver chamada ao register
+    const registerCalls = (fetchMock.mock.calls as unknown as Array<{ 0: RequestInfo | URL }>).filter(
+      (call) => String(call[0]) === '/auth/register'
+    );
+    expect(registerCalls).toHaveLength(0);
+  });
+
+  it('telefone inválido impede o envio do cadastro (register não é chamado)', async () => {
+    const fetchMock = vi.fn(async () => json(202, { message: 'ok' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const view = userEvent.setup();
+    renderApp();
+
+    const botoesCadastrar = screen.getAllByRole('button', {
+      name: /Ainda não tem conta\? Crie uma conta\./,
+    });
+    expect(botoesCadastrar.length).toBeGreaterThan(0);
+    await view.click(botoesCadastrar[0]);
+
+    await view.type(screen.getByLabelText('E-mail'), 'nova@example.com');
+    await view.type(screen.getByLabelText('Nome completo'), 'Nova Usuario');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Nova');
+    await view.type(screen.getByLabelText('Senha'), SENHA_FORTE);
+
+    // Telefone inválido (letras) com Brasil selecionado
+    await view.type(screen.getByLabelText('Telefone (opcional)'), 'abc');
+
+    // O botão deve ficar desabilitado porque o telefone é inválido
+    const criarConta = screen.getByRole('button', { name: 'Criar conta' });
+    expect((criarConta as HTMLButtonElement).disabled).toBe(true);
+
+    // Mesmo forçando o clique (defesa em profundidade), o submit não deve chamar register
+    await view.click(criarConta);
+
+    const registerCalls = (fetchMock.mock.calls as unknown as Array<{ 0: RequestInfo | URL }>).filter(
+      (call) => String(call[0]) === '/auth/register',
+    );
+    expect(registerCalls).toHaveLength(0);
   });
 
   it('mostra aviso de confirmação quando login retorna 428', async () => {
@@ -115,6 +220,8 @@ describe('requisitos de senha (cadastro e nova senha)', () => {
 
     await view.clear(senha);
     await view.type(senha, SENHA_FORTE);
+    await view.type(screen.getByLabelText('Nome completo'), 'Teste');
+    await view.type(screen.getByLabelText('Como prefere ser chamado(a)'), 'Teste');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Criar conta' }) as HTMLButtonElement).disabled).toBe(false));
     screen.getAllByRole('listitem').forEach((item) => expect(item.className).toContain('atendido'));
   });

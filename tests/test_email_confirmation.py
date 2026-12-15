@@ -45,7 +45,7 @@ def _make_app(database_engine):
 def _register(client, email="ana@example.com", password="Uma-senha-forte-123"):
     return client.post(
         "/auth/register",
-        json={"email": email, "password": password},
+        json={"email": email, "password": password, "full_name": "Ana Silva", "display_name": "Ana"},
     )
 
 

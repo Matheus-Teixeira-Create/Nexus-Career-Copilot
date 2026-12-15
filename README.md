@@ -143,6 +143,12 @@ visto à medida que cada requisito é atendido, ao vivo e de forma independente.
 O botão fica desabilitado até todos estarem verdes (acessível: ícone, texto e
 `aria-live`).
 
+## Campos de perfil e consentimento de telefone
+
+O cadastro coleta `full_name` (nome completo) e `display_name` (como prefere ser chamado(a)), ambos obrigatórios, e `phone` (telefone, opcional). Quando um telefone é informado, o consentimento explícito é necessário; o consentimento é armazenado com data/hora UTC e versão do aviso. O telefone é devolvido apenas mascarado em `GET /auth/me` e nunca em logs.
+
+A exclusão de conta (`DELETE /auth/me`) exige a senha atual, CSRF e rate limiting (mesmo padrão do login), e apaga o usuário e todos os dados ligados em uma única transação. Para contas futuras sem senha (login social), está previsto o caminho de confirmação por e-mail, ainda não implementado.
+
 ## Dados pessoais por usuário
 
 Os endpoints `/me/search-criteria` e `/me/professional-profile` consultam e alteram somente os dados associados ao usuário autenticado. Ambos aceitam `GET`, `PUT`, `PATCH` e `DELETE`; operações de alteração exigem o cabeçalho CSRF. `PUT` substitui o recurso e cria quando ainda não existe; `PATCH` altera somente os campos enviados. O identificador usado pelos repositórios vem exclusivamente do principal extraído do token.

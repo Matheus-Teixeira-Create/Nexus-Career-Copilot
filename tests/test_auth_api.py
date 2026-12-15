@@ -43,7 +43,12 @@ def auth_client(database_engine):
 def _register(client: TestClient, database_engine, email: str = "ana@example.com", verified: bool = True) -> None:
     response = client.post(
         "/auth/register",
-        json={"email": email, "password": "Uma-senha-forte-123"},
+        json={
+            "email": email,
+            "password": "Uma-senha-forte-123",
+            "full_name": "Ana Silva",
+            "display_name": "Ana",
+        },
     )
     assert response.status_code == 202
     if verified:
@@ -64,7 +69,12 @@ def _login(client: TestClient, email: str = "ana@example.com"):
 def test_register_normalizes_email_and_never_returns_password_hash(auth_client, database_engine) -> None:
     response = auth_client.post(
         "/auth/register",
-        json={"email": " Ana@Example.com ", "password": "Uma-senha-forte-123"},
+        json={
+            "email": " Ana@Example.com ",
+            "password": "Uma-senha-forte-123",
+            "full_name": "Ana Silva",
+            "display_name": "Ana",
+        },
     )
     assert response.status_code == 202
     assert "e-mail" in response.json()["message"].lower()
@@ -87,12 +97,22 @@ def test_duplicate_registration_reports_conflict_and_database_uniqueness(auth_cl
     _register(auth_client, database_engine)
     first = auth_client.post(
         "/auth/register",
-        json={"email": "ANA@example.com", "password": "Uma-senha-forte-123"},
+        json={
+            "email": "ANA@example.com",
+            "password": "Uma-senha-forte-123",
+            "full_name": "Ana Duplicate",
+            "display_name": "Ana",
+        },
     )
     assert first.status_code == 202
     second = auth_client.post(
         "/auth/register",
-        json={"email": "outra@example.com", "password": "Uma-senha-forte-123"},
+        json={
+            "email": "outra@example.com",
+            "password": "Uma-senha-forte-123",
+            "full_name": "Outra Usuario",
+            "display_name": "Outra",
+        },
     )
     assert second.status_code == 202
     assert first.json()["message"] == second.json()["message"]
@@ -115,7 +135,12 @@ def test_registration_validates_email_and_password(auth_client, payload) -> None
 def test_email_confirmation_required_for_login(auth_client, database_engine) -> None:
     email = "confirmacao@example.com"
     password = "Uma-senha-forte-123"
-    registered = auth_client.post("/auth/register", json={"email": email, "password": password})
+    registered = auth_client.post("/auth/register", json={
+        "email": email,
+        "password": password,
+        "full_name": "Confirmacao Usuario",
+        "display_name": "Confirmacao",
+    })
     assert registered.status_code == 202
 
     # Conta sem e-mail verificado nao pode entrar.

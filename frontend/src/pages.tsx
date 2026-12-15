@@ -41,6 +41,8 @@ function DashboardGlobe() {
 
 export function DashboardPage() {
 
+  const { user } = useAuth();
+
   const { data, loading, error, updatedAt } = useDashboardPolling();
 
   const relativeUpdated = useRelativeTime(updatedAt ? new Date(updatedAt).toISOString() : null);
@@ -68,7 +70,7 @@ export function DashboardPage() {
 
   return <>
 
-    <PageHeader eyebrow="VISÃO GERAL" title="Seu painel" description="Um olhar claro sobre seu próximo movimento."><span className="updated-label">Atualizado {relativeUpdated}</span></PageHeader>
+    <PageHeader eyebrow="VISÃO GERAL" title={`Olá, ${user?.display_name || user?.full_name || 'usuário'}`} description="Um olhar claro sobre seu próximo movimento."><span className="updated-label">Atualizado {relativeUpdated}</span></PageHeader>
 
     {error && <p className="inline-error" role="status">{error} Os dados exibidos são da última atualização concluída.</p>}
 

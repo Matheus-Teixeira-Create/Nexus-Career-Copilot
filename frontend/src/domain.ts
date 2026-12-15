@@ -1,4 +1,12 @@
-export type User = { id: string; email: string; created_at: string };
+export type User = {
+  id: string;
+  email: string;
+  created_at: string;
+  full_name: string | null;
+  display_name: string | null;
+  phone: string | null;
+  has_phone_consent: boolean;
+};
 
 export type NexusStatus = {
   profile_exists: boolean;
