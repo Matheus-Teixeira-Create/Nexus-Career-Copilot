@@ -2,6 +2,10 @@
 
 import { useLocation, useNavigate } from 'react-router-dom';
 
+import { parsePhoneNumber, type CountryCode } from 'libphonenumber-js';
+
+import { PhoneInput, DEFAULT_COUNTRY } from './components/PhoneInput';
+
 import { ApiError, endpoints, setUnauthorizedHandler } from './api';
 
 import type { User } from './domain';
@@ -227,7 +231,9 @@ export function AuthPage() {
   const [fullName, setFullName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
+  const [country, setCountry] = useState(DEFAULT_COUNTRY);
   const [phoneConsent, setPhoneConsent] = useState(false);
+  const [phoneValidationError, setPhoneValidationError] = useState<string | undefined>(undefined);
 
   const [password, setPassword] = useState('');
 
@@ -360,7 +366,17 @@ export function AuthPage() {
 
       if (mode === 'register') {
 
-        await endpoints.register(email, password, fullName, displayName, phone, phoneConsent);
+        // Telefone preenchido mas inválido → bloqueia o envio (defesa em profundidade).
+        if (phone !== '' && phoneValidationError !== undefined) {
+          setError('Digite um número de telefone válido para o país selecionado.');
+          return;
+        }
+
+        const phoneE164 = phone
+          ? parsePhoneNumber(phone, country.code as CountryCode)?.format('E.164')
+          : undefined;
+
+        await endpoints.register(email, password, fullName, displayName, phoneE164, phoneConsent);
 
         setNotice('Se você está criando uma nova conta, enviaremos um e-mail de confirmação. Confira sua caixa de entrada e também a pasta Spam ou Lixo eletrônico. Você precisará confirmar seu e-mail antes de entrar no Nexus.');
         setMode('login'); setPassword(''); setFullName(''); setDisplayName(''); setPhone(''); setPhoneConsent(false);
@@ -569,7 +585,25 @@ export function AuthPage() {
         {mode === 'register' && <>
           <label>Nome completo<input required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
           <label>Como prefere ser chamado(a)<input required value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
-          <label>Telefone (opcional)<input autoComplete="tel" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+          <PhoneInput
+            label="Telefone (opcional)"
+            value={phone}
+            onChange={setPhone}
+            country={country}
+            onCountryChange={setCountry}
+            error={phoneValidationError}
+            onValidationChange={(isValid, _e164) => {
+              // Telefone preenchido mas inválido → exibe erro e bloqueia o envio.
+              // Telefone vazio ou válido → sem erro de validação de telefone.
+              if (phone !== '' && !isValid) {
+                setPhoneValidationError(
+                  'Digite um número de telefone válido para o país selecionado.',
+                );
+              } else {
+                setPhoneValidationError(undefined);
+              }
+            }}
+          />
           {phone && <>
             <label className="check-row">
               <input type="checkbox" checked={phoneConsent} onChange={(event) => setPhoneConsent(event.target.checked)} required={!phoneConsent} />
@@ -602,7 +636,7 @@ export function AuthPage() {
 
         {error && <p className="error" role="alert">{error}</p>}
 
-        <button className="button button-primary" disabled={busy || (mode === 'register' && (!senhaAtendeTodosRequisitos(password) || fullName === '' || displayName === '' || Boolean(phone && !phoneConsent)))}>
+        <button className="button button-primary" disabled={busy || (mode === 'register' && (!senhaAtendeTodosRequisitos(password) || fullName === '' || displayName === '' || Boolean(phone && !phoneConsent) || phoneValidationError !== undefined))}>
           {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
         </button>
 
