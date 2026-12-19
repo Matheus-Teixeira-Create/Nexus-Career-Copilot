@@ -2,14 +2,34 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplicationDetailPage, DashboardPage, DraftsPage, JobsPage } from './pages';
+import { ApplicationDetailPage, DashboardPage, DraftsPage, JobsPage, ProfilePage } from './pages';
 import { AnimatedNumber } from './ui';
+import type { Profile } from './domain';
+import { endpoints } from './api';
 
 vi.mock('./auth', () => ({ useAuth: () => ({ loginTransition: null }) }));
 
 function json(status: number, value?: unknown) {
   return new Response(value === undefined ? null : JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+const emptyProfile: Profile = {
+  name: null, professional_summary: null, location: null,
+  technical_skills: [], behavioral_skills: [], technologies: [],
+  education: [], experience: [], languages: [], projects: [],
+  courses_certifications: [], links: [],
+};
+
+const contaComSenha = {
+  id: 'u1', email: 'ana@example.com', created_at: '2026-01-01T00:00:00Z',
+  full_name: 'Ana Silva', display_name: 'Ana', phone: '+1199995678',
+  has_phone_consent: true, linked_providers: ['google'], has_password: true,
+};
+const contaSemSenha = {
+  id: 'u2', email: 'joao@example.com', created_at: '2026-01-01T00:00:00Z',
+  full_name: 'João Souza', display_name: 'João', phone: null,
+  has_phone_consent: false, linked_providers: [], has_password: false,
+};
 const application = {
   id: 'app-1', vacancy_id: 'vacancy-1', draft_id: null, vacancy_title: 'Engenheira de software', company_name: 'Empresa', platform: null,
   status: 'preparing', applied_at: null, notes: 'nota inicial', outcome: null, version: 1,
@@ -106,6 +126,29 @@ describe('candidaturas', () => {
     await view.click(screen.getByRole('button', { name: 'Salvar observações' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText(/mudou em outra sessão/)).toBeTruthy();
+  });
+});
+
+describe('perfil', () => {
+  it('mostra dados da conta, formas de entrar e exclusão com senha', async () => {
+    endpoints.user = async () => contaComSenha;
+    endpoints.profile = async () => emptyProfile;
+    render(<MemoryRouter initialEntries={['/perfil']}><ProfilePage/></MemoryRouter>);
+    expect(await screen.findByDisplayValue('Ana Silva')).toBeTruthy();
+    expect(await screen.findByDisplayValue('Ana')).toBeTruthy();
+    expect(await screen.findByDisplayValue('11 ****5678')).toBeTruthy();
+    expect(await screen.findByText('Formas de entrar')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Desvincular' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enviar link de confirmação para o meu e-mail' })).toBeNull();
+  });
+
+  it('mostra botão de confirmação por e-mail para conta sem senha', async () => {
+    endpoints.user = async () => contaSemSenha;
+    endpoints.profile = async () => emptyProfile;
+    render(<MemoryRouter initialEntries={['/perfil']}><ProfilePage/></MemoryRouter>);
+    expect(await screen.findByDisplayValue('João Souza')).toBeTruthy();
+    expect(await screen.findByDisplayValue('Não informado')).toBeTruthy();
+    expect(await screen.findByText('Enviar link de confirmação para o meu e-mail')).toBeTruthy();
   });
 });
 

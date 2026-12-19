@@ -37,3 +37,10 @@ frontend/.env.*
 *.db
 *.sqlite
 *.sqlite3
+
+# Limpeza de artefatos locais
+fix_auth.py
+*.log
+backups/
+*.backup
+/package-lock.json

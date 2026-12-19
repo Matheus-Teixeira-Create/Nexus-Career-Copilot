@@ -139,6 +139,10 @@ class AuthRateLimitPolicy:
     delete_account_ip_maximum: int = 5
     delete_account_account_maximum: int = 3
     delete_account_window_seconds: int = 60 * 60
+    oauth_start_ip_maximum: int = 20
+    oauth_start_window_seconds: int = 60 * 60
+    oauth_callback_ip_maximum: int = 30
+    oauth_callback_window_seconds: int = 15 * 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +174,13 @@ class AuthenticationRateLimiter:
         for entry in trusted_proxies or ():
             self._trusted_proxies.append(ipaddress.ip_network(entry, strict=False))
 
-    def check(self, action: str, client_ip: str, email: str) -> int | None:
+    def check(
+        self,
+        action: str,
+        client_ip: str,
+        email: str,
+        user_id: UUID | str | None = None,
+    ) -> int | None:
         if action == "login":
             ip_maximum = self.policy.login_ip_maximum
             account_maximum = self.policy.login_account_maximum
@@ -187,24 +197,44 @@ class AuthenticationRateLimiter:
             ip_maximum = self.policy.delete_account_ip_maximum
             account_maximum = self.policy.delete_account_account_maximum
             window = self.policy.delete_account_window_seconds
+        elif action in ("oauth_start_login", "oauth_start_link"):
+            ip_maximum = self.policy.oauth_start_ip_maximum
+            window = self.policy.oauth_start_window_seconds
+            account_maximum = (
+                self.policy.oauth_start_ip_maximum if action == "oauth_start_link" else None
+            )
+        elif action == "oauth_callback":
+            ip_maximum = self.policy.oauth_callback_ip_maximum
+            window = self.policy.oauth_callback_window_seconds
+            account_maximum = None
         else:
             raise ValueError("Operação de autenticação sem limite configurado.")
 
-        # Reutiliza a mesma normalização aplicada pelo serviço de autenticação,
-        # impedindo variações de caixa e espaços de criar chaves distintas.
-        normalized_email = email.strip().casefold()
-        account_digest = hmac.new(
-            self._fingerprint_key,
-            normalized_email.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
+        # A chave de conta é o HMAC do identificador do usuário quando há um
+        # usuário autenticado (ex.: vinculação social). Nunca o e-mail em claro.
+        if user_id is not None:
+            account_digest = hmac.new(
+                self._fingerprint_key,
+                str(user_id).encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+        else:
+            # Reutiliza a mesma normalização aplicada pelo serviço de
+            # autenticação, impedindo variações de caixa e espaços de criar
+            # chaves distintas.
+            normalized_email = email.strip().casefold()
+            account_digest = hmac.new(
+                self._fingerprint_key,
+                normalized_email.encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
         prefix = f"auth:{action}"
-        return self.store.check_and_record(
-            (
-                RateLimitRule(f"{prefix}:ip:{client_ip}", ip_maximum, window),
-                RateLimitRule(f"{prefix}:account:{account_digest}", account_maximum, window),
-            )
-        )
+        rules: list[RateLimitRule] = [
+            RateLimitRule(f"{prefix}:ip:{client_ip}", ip_maximum, window),
+        ]
+        if account_maximum is not None:
+            rules.append(RateLimitRule(f"{prefix}:account:{account_digest}", account_maximum, window))
+        return self.store.check_and_record(rules)
 
     def resolve_client_ip(self, client_ip: str, forwarded_for: str | None = None) -> str:
         """Resolve o IP do cliente, honrando X-Forwarded-For apenas por proxies confiáveis.

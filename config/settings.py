@@ -112,6 +112,10 @@ class Settings:
     nexus_client_id: str | None = None
     nexus_client_secret: str | None = field(default=None, repr=False)
     nexus_redirect_uri: str | None = None
+    google_client_id: str | None = None
+    google_client_secret: str | None = field(default=None, repr=False)
+    linkedin_client_id: str | None = None
+    linkedin_client_secret: str | None = field(default=None, repr=False)
     database_url: str | None = field(default=None, repr=False)
     jwt_secret_key: str | None = field(default=None, repr=False)
     jwt_issuer: str = "nexus-career-copilot"
@@ -219,6 +223,10 @@ class Settings:
             nexus_client_id=optional_value("NEXUS_CLIENT_ID"),
             nexus_client_secret=optional_value("NEXUS_CLIENT_SECRET"),
             nexus_redirect_uri=optional_value("NEXUS_REDIRECT_URI"),
+            google_client_id=optional_value("GOOGLE_CLIENT_ID"),
+            google_client_secret=optional_value("GOOGLE_CLIENT_SECRET"),
+            linkedin_client_id=optional_value("LINKEDIN_CLIENT_ID"),
+            linkedin_client_secret=optional_value("LINKEDIN_CLIENT_SECRET"),
             database_url=optional_value("DATABASE_URL"),
             jwt_secret_key=optional_value("JWT_SECRET_KEY"),
             jwt_issuer=jwt_issuer,
@@ -282,3 +290,23 @@ class Settings:
         if normalized not in _APP_ENVIRONMENTS:
             allowed = ", ".join(sorted(_APP_ENVIRONMENTS))
             raise SettingsError(f"APP_ENV inválido. Escolha um destes valores: {allowed}.")
+
+    def enabled_oauth_providers(self) -> list[str]:
+        """Nomes dos provedores OAuth com par de credenciais preenchido.
+
+        Um provedor só fica habilitado quando client_id e client_secret estão
+        definidos. O segredo nunca é retornado aqui.
+        """
+        enabled: list[str] = []
+        if self.google_client_id and self.google_client_secret:
+            enabled.append("google")
+        if self.linkedin_client_id and self.linkedin_client_secret:
+            enabled.append("linkedin")
+        return enabled
+
+    def oauth_redirect_uri(self, provider: str) -> str:
+        """Endereço de redirecionamento do callback de um provedor."""
+        base = (self.site_base_url or "").rstrip("/")
+        if not base:
+            raise SettingsError("SITE_BASE_URL é obrigatório para login social.")
+        return f"{base}/auth/oauth/{provider}/callback"

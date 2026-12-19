@@ -422,3 +422,88 @@ describe('recuperação de senha', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Seu próximo passo começa aqui.' })).toBeTruthy());
   });
 });
+
+describe('login social', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/login');
+  });
+
+  it('mostra botões apenas para provedores retornados por /auth/oauth/providers', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/oauth/providers') return json(200, ['google']);
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderApp();
+    expect(await screen.findByRole('button', { name: 'Continuar com Google' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Continuar com LinkedIn' })).toBeNull();
+  });
+
+  it('mostra mensagem de erro para email_ja_cadastrado', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/oauth/providers') return json(200, []);
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState({}, '', '/login?erro=email_ja_cadastrado');
+    renderApp();
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Já existe uma conta com este e-mail.'),
+    );
+    expect(window.location.href).not.toContain('erro=');
+  });
+
+  it('mostra mensagem de erro para falha_no_login_social', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/oauth/providers') return json(200, []);
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState({}, '', '/login?erro=falha_no_login_social');
+    renderApp();
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Não foi possível completar o login com esta conta.'),
+    );
+  });
+
+  it('mostra mensagem de erro para provedor_indisponivel', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/oauth/providers') return json(200, []);
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState({}, '', '/login?erro=provedor_indisponivel');
+    renderApp();
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Este provedor não está disponível no momento.'),
+    );
+  });
+
+  it('mostra mensagem de erro para email_nao_verificado_no_provedor', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/auth/me') return json(401, { detail: 'Autenticação necessária.' });
+      if (path === '/auth/refresh') return json(401, { detail: 'Sessão inválida.' });
+      if (path === '/auth/oauth/providers') return json(200, []);
+      return json(404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState({}, '', '/login?erro=email_nao_verificado_no_provedor');
+    renderApp();
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('O e-mail desta conta não foi verificado no provedor.'),
+    );
+  });
+});

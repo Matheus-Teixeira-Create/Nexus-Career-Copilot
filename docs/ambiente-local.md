@@ -80,7 +80,9 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `SEARCH_RATE_LIMIT_MAXIMUM` e `SEARCH_RATE_LIMIT_WINDOW_SECONDS` definem o número máximo de buscas de vagas e a janela em segundos (padrão: 10 buscas por hora). `DRAFT_RATE_LIMIT_MAXIMUM` e `DRAFT_RATE_LIMIT_WINDOW_SECONDS` fazem o mesmo para geração de rascunhos de candidatura.
 - `AI_PROVIDER`, `AI_API_KEY` e `NEXUS_*` são opcionais para esta configuração; nenhum provedor é ativado por este guia.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` e `SMTP_FROM_NAME` configuram o envio de e-mail de confirmação via SMTP. Quando `SMTP_HOST` não está definido, em desenvolvimento o link de confirmação é escrito no terminal; em produção, o envio falha de forma segura.
-- `SITE_BASE_URL` é o endereço base do site usado para montar o link de confirmação de e-mail (por exemplo, `http://127.0.0.1:5173`).
+- `SITE_BASE_URL` é o endereço base do site usado para montar o link de confirmação de e-mail e o endereço de redirecionamento do login social (por exemplo, `http://127.0.0.1:5173`). Para login social, o callback fica em `{SITE_BASE_URL}/auth/oauth/{provider}/callback`.
+- `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: habilitam o provedor Google no login social quando ambos estão preenchidos.
+- `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`: habilitam o provedor LinkedIn no login social quando ambos estão preenchidos.
 - `PASSWORD_MIN_LENGTH` define o comprimento mínimo da senha (padrão: 6). É a mesma constante usada no backend e no frontend; veja `app/security/password_policy.py`.
 - `PASSWORD_RESET_TOKEN_TTL_HOURS` define a validade em horas do token de redefinição de senha (padrão: 1).
 

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ApiError, endpoints } from './api';
 
-import { activityLabel, MISSING_LABELS, STATUS_LABELS, TRANSITIONS, type NexusActivity, type Application, type ApplicationItem, type Criteria, type Draft, type Profile, type SavedJob, type SearchResult, type Vacancy } from './domain';
+import { activityLabel, MISSING_LABELS, STATUS_LABELS, TRANSITIONS, type NexusActivity, type Application, type ApplicationItem, type Criteria, type Draft, type Profile, type User, type SavedJob, type SearchResult, type Vacancy } from './domain';
 
 import { useDashboardPolling } from './polling';
 import { useAuth } from './auth';
@@ -145,6 +145,20 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
 
   const [reloadKey, setReloadKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [linkedProviders, setLinkedProviders] = useState<string[]>([]);
+  const [availableProviders, setAvailableProviders] = useState<string[]>([]);
+  const [hasPassword, setHasPassword] = useState(false);
+  const [unlinking, setUnlinking] = useState<string | null>(null);
+
+  const [account, setAccount] = useState<User | null>(null);
+  const [accountLoading, setAccountLoading] = useState(true);
+  const [accountError, setAccountError] = useState('');
+
+  const [deleteMethod, setDeleteMethod] = useState<'senha' | 'email' | null>(null);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteNotice, setDeleteNotice] = useState('');
 
   useEffect(() => {
 
@@ -162,6 +176,30 @@ export function ProfilePage() {
 
     return () => { alive = false; };
 
+  }, [reloadKey]);
+
+  useEffect(() => {
+
+    let alive = true;
+
+    endpoints.user().then((value) => { if (alive) { setAccount(value); setLinkedProviders(value.linked_providers); setHasPassword(value.has_password); setAccountError(''); } }).catch((cause: unknown) => {
+
+      if (!alive) return;
+
+      setAccountError(cause instanceof ApiError ? cause.message : 'Não foi possível carregar os dados da sua conta.');
+
+    }).finally(() => { if (alive) setAccountLoading(false); });
+
+    return () => { alive = false; };
+
+  }, [reloadKey]);
+
+  useEffect(() => {
+    let alive = true;
+    endpoints.oauthProviders().then((providers: unknown) => {
+      if (alive) setAvailableProviders(Array.isArray(providers) ? (providers as string[]) : []);
+    }).catch(() => { if (alive) setAvailableProviders([]); });
+    return () => { alive = false; };
   }, [reloadKey]);
 
   async function save(event: FormEvent) {
@@ -186,6 +224,77 @@ export function ProfilePage() {
 
   }
 
+  async function saveAccount(event: FormEvent) {
+
+    event.preventDefault(); setBusy(true); setAccountError(''); setNotice('');
+
+    try {
+
+      await endpoints.updateProfile({
+        full_name: account?.full_name ?? null,
+        display_name: account?.display_name ?? null,
+        phone: account?.phone ?? null,
+        phone_consent: account?.has_phone_consent ?? false,
+      });
+
+      setNotice('Dados da conta atualizados.');
+      void setReloadKey((n) => n + 1);
+
+    } catch (cause) {
+
+      setAccountError(cause instanceof ApiError ? cause.message : 'Não foi possível atualizar os dados da conta.');
+
+    } finally { setBusy(false); }
+
+  }
+
+  async function handleSocialLink(provider: string) {
+    setError(''); setNotice(''); setBusy(true);
+    try {
+      const resultado = await endpoints.oauthStart(provider, 'link');
+      window.location.href = resultado.url;
+    } catch (cause) {
+      setBusy(false);
+      setError(cause instanceof ApiError ? cause.message : 'Não foi possível vincular o provedor. Tente novamente.');
+    }
+  }
+
+  async function handleUnlink(provider: string) {
+    setError(''); setNotice('');
+    setUnlinking(provider);
+    try {
+      await endpoints.oauthUnlink(provider);
+      setReloadKey((n) => n + 1);
+      setNotice('Provedor desvinculado.');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Não foi possível desvincular o provedor.');
+    } finally {
+      setUnlinking(null);
+    }
+
+  }
+
+  async function requestDeleteByEmail() {
+    setError(''); setDeleteError(''); setDeleteNotice(''); setBusy(true);
+    try {
+      await endpoints.oauthDeleteRequest();
+      setDeleteMethod('email');
+      setDeleteNotice('Se a sua conta estiver sem senha, você receberá um link de confirmação de exclusão por e-mail.');
+    } catch (cause) {
+      setDeleteError(cause instanceof ApiError ? cause.message : 'Não foi possível solicitar a exclusão. Tente novamente.');
+    } finally { setBusy(false); }
+  }
+
+  async function confirmDeleteByPassword(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setDeleteError(''); setDeleteNotice('');
+    try {
+      await endpoints.deleteAccount(deletePassword);
+      setDeleteNotice('Conta excluída com sucesso.');
+    } catch (cause) {
+      setDeleteError(cause instanceof ApiError ? cause.message : 'Não foi possível excluir a conta. Verifique sua senha e tente novamente.');
+    } finally { setBusy(false); }
+  }
+
   if (loading) return <><PageHeader eyebrow="SEU PERFIL" title="Perfil profissional" description="Reúna as informações que ajudam a orientar sua busca."/><PageState kind="loading" message="Carregando perfil…"/></>;
 
   if (loadFailed) return <><PageHeader eyebrow="SEU PERFIL" title="Perfil profissional" description="Reúna as informações que ajudam a orientar sua busca."/><PageState kind="error" message={error} action={retryButton(() => { setLoading(true); setReloadKey((n) => n + 1); })}/></>;
@@ -193,6 +302,13 @@ export function ProfilePage() {
   const skillText = (items: string[]) => items.join(', ');
 
   const splitSkills = (text: string) => text.split(',').map((part) => part.trim()).filter(Boolean);
+
+  const maskPhone = (phone: string | null) => {
+    if (!phone) return 'Não informado';
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length <= 2) return phone;
+    return digits.slice(0, 2) + ' ' + '*'.repeat(Math.max(0, digits.length - 6)) + digits.slice(-4);
+  };
 
   return <>
 
@@ -204,21 +320,95 @@ export function ProfilePage() {
 
       <div className="form-section-title"><span>01</span><div><h2>Apresentação</h2><p>Informações usadas pelo Nexus para avaliar compatibilidade.</p></div></div>
 
-      <div className="form-grid"><label>Nome<input value={profile.name ?? ''} onChange={(e) => setProfile({ ...profile, name: e.target.value || null })}/></label><label>Localização<input value={profile.location ?? ''} onChange={(e) => setProfile({ ...profile, location: e.target.value || null })}/></label></div>
+      <div className="form-grid"><label>Nome<input value={profile?.name ?? ''} onChange={(e) => setProfile({ ...(profile ?? emptyProfile), name: e.target.value || null })}/></label><label>Localização<input value={profile?.location ?? ''} onChange={(e) => setProfile({ ...(profile ?? emptyProfile), location: e.target.value || null })}/></label></div>
 
-      <label>Resumo profissional<textarea rows={5} value={profile.professional_summary ?? ''} onChange={(e) => setProfile({ ...profile, professional_summary: e.target.value || null })}/></label>
+      <label>Resumo profissional<textarea rows={5} value={profile?.professional_summary ?? ''} onChange={(e) => setProfile({ ...(profile ?? emptyProfile), professional_summary: e.target.value || null })}/></label>
 
-      <label>Competências técnicas <span className="field-help">Separe por vírgulas</span><input value={skillText(profile.technical_skills)} onChange={(e) => setProfile({ ...profile, technical_skills: splitSkills(e.target.value) })}/></label>
+      <label>Competências técnicas <span className="field-help">Separe por vírgulas</span><input value={skillText(profile?.technical_skills ?? [])} onChange={(e) => setProfile({ ...(profile ?? emptyProfile), technical_skills: splitSkills(e.target.value) })}/></label>
 
-      <label>Competências comportamentais <span className="field-help">Separe por vírgulas</span><input value={skillText(profile.behavioral_skills)} onChange={(e) => setProfile({ ...profile, behavioral_skills: splitSkills(e.target.value) })}/></label>
+      <label>Competências comportamentais <span className="field-help">Separe por vírgulas</span><input value={skillText(profile?.behavioral_skills ?? [])} onChange={(e) => setProfile({ ...(profile ?? emptyProfile), behavioral_skills: splitSkills(e.target.value) })}/></label>
 
-      <label>Tecnologias <span className="field-help">Separe por vírgulas</span><input value={skillText(profile.technologies)} onChange={(e) => setProfile({ ...profile, technologies: splitSkills(e.target.value) })}/></label>
+      <label>Tecnologias <span className="field-help">Separe por vírgulas</span><input value={skillText(profile?.technologies ?? [])} onChange={(e) => setProfile({ ...(profile ?? emptyProfile), technologies: splitSkills(e.target.value) })}/></label>
 
       <button className="button button-primary align-start" disabled={saving}>{saving ? 'Salvando…' : 'Salvar perfil'}</button>
 
     </form>
 
     <ReadOnlyProfile profile={profile}/>
+
+    {!accountLoading && account && <section className="panel form-panel stack">
+      <div className="form-section-title"><span>02</span><div><h2>Dados da conta</h2><p>Nome, apelido e telefone da sua conta Nexus.</p></div></div>
+
+      {accountError && <p className="error" role="alert">{accountError}</p>}
+
+      <form className="panel form-panel stack" onSubmit={saveAccount}>
+        <div className="form-grid">
+          <label>Nome completo<input required value={account.full_name ?? ''} onChange={(e) => setAccount({ ...account, full_name: e.target.value || null })}/></label>
+          <label>Como prefere ser chamado(a)<input required value={account.display_name ?? ''} onChange={(e) => setAccount({ ...account, display_name: e.target.value || null })}/></label>
+        </div>
+        <label>Telefone<span className="field-help"> Exibido mascarado na sua conta.</span><input disabled value={maskPhone(account.phone)}/></label>
+        <button className="button button-primary align-start" disabled={busy}>{busy ? 'Salvando…' : 'Salvar dados da conta'}</button>
+      </form>
+
+      <section className="panel form-panel stack">
+        <div className="form-section-title"><div><h2>Formas de entrar</h2><p>Gerencie como você acessa sua conta.</p></div></div>
+
+        <div className="readonly-grid">
+          {linkedProviders.map((provider) => {
+            const podeDesvincular = hasPassword || linkedProviders.length > 1;
+            return (
+              <label key={provider} className="check-row">
+                <input type="checkbox" checked disabled onChange={() => {}} />
+                {provider.charAt(0).toUpperCase() + provider.slice(1)}
+                <small style={{ marginLeft: 'auto' }}>{podeDesvincular ? 'Vinculado' : 'Único meio de acesso — não pode desvincular'}</small>
+                {podeDesvincular && (
+                  <button type="button" className="text-button" disabled={unlinking === provider} onClick={() => void handleUnlink(provider)}>
+                    {unlinking === provider ? 'Removendo…' : 'Desvincular'}
+                  </button>
+                )}
+              </label>
+            );
+          })}
+          {availableProviders.filter((provider) => !linkedProviders.includes(provider)).map((provider) => (
+            <button key={provider} type="button" className="button button-quiet" disabled={busy} onClick={() => void handleSocialLink(provider)}>
+              Vincular com {provider.charAt(0).toUpperCase() + provider.slice(1)}
+            </button>
+          ))}
+          {availableProviders.length === 0 && linkedProviders.length === 0 && (
+            <p className="field-help">Nenhum provedor social disponível.</p>
+          )}
+        </div>
+      </section>
+
+      <section className="panel form-panel stack">
+        <div className="form-section-title"><div><h2>Excluir conta</h2><p>A exclusão apaga sua conta e todos os seus dados de forma irreversível.</p></div></div>
+
+        {deleteError && <p className="error" role="alert">{deleteError}</p>}
+        {deleteNotice && <p className="notice" role="status">{deleteNotice}</p>}
+
+        {hasPassword && deleteMethod === null && <>
+          <p className="field-help">Informe sua senha atual para excluir a conta.</p>
+          <form onSubmit={confirmDeleteByPassword} className="stack">
+            <label>Senha atual<input type="password" required value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)}/></label>
+            <button className="button button-danger" disabled={busy}>{busy ? 'Excluindo…' : 'Excluir minha conta'}</button>
+          </form>
+          <button type="button" className="text-button" onClick={() => setDeleteMethod('email')}>Não lembro da senha? Enviar link de confirmação para o meu e-mail</button>
+        </>}
+
+        {!hasPassword && deleteMethod === null && <>
+          <p className="field-help">Sua conta não tem senha. Confirme o e-mail para excluir a conta.</p>
+          <button className="button button-danger" disabled={busy} onClick={requestDeleteByEmail}>
+            {busy ? 'Solicitando…' : 'Enviar link de confirmação para o meu e-mail'}
+          </button>
+        </>}
+
+        {deleteMethod === 'email' && <>
+          <p className="notice" role="status">{deleteNotice || 'Link de confirmação enviado para o seu e-mail.'}</p>
+          <button className="text-button" onClick={() => setDeleteMethod(null)}>Voltar</button>
+        </>}
+
+      </section>
+    </section>}
 
   </>;
 
@@ -232,17 +422,17 @@ function ReadOnlyProfile({ profile }: { profile: Profile }) {
 
   const sections: Array<[string, string[]]> = [
 
-    ['Experiência', profile.experience.map((item) => [item.role, item.organization, period(item.start_date, item.end_date, item.is_current), item.description].filter(Boolean).join(' · '))],
+    ['Experiência', (profile?.experience ?? []).map((item) => [item.role, item.organization, period(item.start_date, item.end_date, item.is_current), item.description].filter(Boolean).join(' · '))],
 
-    ['Formação', profile.education.map((item) => [item.degree ?? 'Formação', item.field_of_study, item.institution, period(item.start_date, item.end_date), item.description].filter(Boolean).join(' · '))],
+    ['Formação', (profile?.education ?? []).map((item) => [item.degree ?? 'Formação', item.field_of_study, item.institution, period(item.start_date, item.end_date), item.description].filter(Boolean).join(' · '))],
 
-    ['Idiomas', profile.languages.map((item) => `${item.name} · ${item.proficiency}`)],
+    ['Idiomas', (profile?.languages ?? []).map((item) => `${item.name} · ${item.proficiency}`)],
 
-    ['Projetos', profile.projects.map((item) => [item.name, period(item.start_date, item.end_date), item.description, item.url].filter(Boolean).join(' · '))],
+    ['Projetos', (profile?.projects ?? []).map((item) => [item.name, period(item.start_date, item.end_date), item.description, item.url].filter(Boolean).join(' · '))],
 
-    ['Certificações e cursos', profile.courses_certifications.map((item) => [item.name, item.issuer, item.issue_date ? `Emitido em ${item.issue_date}` : null, item.expiration_date ? `Expira em ${item.expiration_date}` : null, item.credential_url].filter(Boolean).join(' · '))],
+    ['Certificações e cursos', (profile?.courses_certifications ?? []).map((item) => [item.name, item.issuer, item.issue_date ? `Emitido em ${item.issue_date}` : null, item.expiration_date ? `Expira em ${item.expiration_date}` : null, item.credential_url].filter(Boolean).join(' · '))],
 
-    ['Links', profile.links.map((item) => `${item.label} · ${item.url}`)],
+    ['Links', (profile?.links ?? []).map((item) => `${item.label} · ${item.url}`)],
 
   ];
 

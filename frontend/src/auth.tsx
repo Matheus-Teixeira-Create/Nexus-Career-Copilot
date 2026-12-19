@@ -10,6 +10,21 @@ import { ApiError, endpoints, setUnauthorizedHandler } from './api';
 
 import type { User } from './domain';
 
+type SocialProvider = 'google' | 'linkedin';
+
+const SOCIAL_PROVIDER_LABELS: Record<SocialProvider, string> = {
+  google: 'Continuar com Google',
+  linkedin: 'Continuar com LinkedIn',
+};
+
+const SOCIAL_ERROR_MESSAGES: Record<string, string> = {
+  email_ja_cadastrado: 'Já existe uma conta com este e-mail. Entre com sua senha ou use “Esqueci minha senha”.',
+  falha_no_login_social: 'Não foi possível completar o login com esta conta. Tente novamente.',
+  provedor_indisponivel: 'Este provedor não está disponível no momento. Tente outro ou cadastre-se com e-mail e senha.',
+  email_nao_verificado_no_provedor: 'O e-mail desta conta não foi verificado no provedor. Tente outro provedor ou cadastre-se com e-mail e senha.',
+};
+
+
 
 
 type TransitionOrigin = { left: number; top: number; width: number; height: number };
@@ -224,7 +239,10 @@ export function AuthPage() {
   const [validacaoTokenStatus, setValidacaoTokenStatus] = useState<
     'validando' | 'valido' | 'invalido' | 'expirado' | 'ja-usado' | null
   >(null);
+  const [tokenKind, setTokenKind] = useState<'reset' | 'delete' | null>(null);
   const validacaoFeita = useRef(false);
+  const [deleteConfirmStatus, setDeleteConfirmStatus] = useState<'verified' | null>(null);
+  const [deleteConfirmError, setDeleteConfirmError] = useState('');
 
   const [email, setEmail] = useState('');
 
@@ -234,6 +252,9 @@ export function AuthPage() {
   const [country, setCountry] = useState(DEFAULT_COUNTRY);
   const [phoneConsent, setPhoneConsent] = useState(false);
   const [phoneValidationError, setPhoneValidationError] = useState<string | undefined>(undefined);
+
+  const [socialProviders, setSocialProviders] = useState<SocialProvider[]>([]);
+  const [socialError, setSocialError] = useState<string | null>(null);
 
   const [password, setPassword] = useState('');
 
@@ -305,6 +326,38 @@ export function AuthPage() {
     setMode('login');
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (location.pathname !== '/nova-senha') return;
+    setTokenKind(
+      resetToken && validacaoTokenStatus === 'valido' ? 'reset' : null,
+    );
+  }, [location.pathname, resetToken, validacaoTokenStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const providers = await endpoints.oauthProviders();
+        if (!cancelled) setSocialProviders(providers as SocialProvider[]);
+      } catch {
+        if (!cancelled) setSocialProviders([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    const match = location.search.match(/(?:^|[?& ])erro=([^&]+)/);
+    const code = match?.[1];
+    if (code) {
+      setSocialError(SOCIAL_ERROR_MESSAGES[code] ?? 'Não foi possível completar a operação. Tente novamente.');
+      // Limpa o parâmetro da URL sem recarregar a página.
+      const url = new URL(window.location.href);
+      url.searchParams.delete('erro');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
   const confirmToken = async (token: string) => {
     setBusy(true);
     try {
@@ -351,6 +404,19 @@ export function AuthPage() {
         servidor ||
           'Não foi possível redefinir a senha. Verifique o link e tente novamente.',
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function tryDeleteConfirm() {
+    setDeleteConfirmError(''); setBusy(true);
+    try {
+      await endpoints.deleteConfirm(resetToken);
+      setDeleteConfirmStatus('verified');
+      window.setTimeout(() => navigate('/login', { replace: true }), 1000);
+    } catch (cause) {
+      setDeleteConfirmError(cause instanceof ApiError ? cause.message : 'Não foi possível confirmar a exclusão. Tente novamente.');
     } finally {
       setBusy(false);
     }
@@ -426,6 +492,18 @@ export function AuthPage() {
 
 
 
+  async function handleSocialLogin(provider: SocialProvider, intent: 'login' | 'link' = 'login') {
+    setError(''); setNotice(''); setBusy(true);
+    try {
+      const resultado = await endpoints.oauthStart(provider, intent);
+      // Navegação completa para o endpoint de início do fluxo OAuth (não fetch).
+      window.location.href = resultado.url;
+    } catch (cause) {
+      setBusy(false);
+      setError(cause instanceof ApiError ? cause.message : 'Não foi possível iniciar o login social. Tente novamente.');
+    }
+  }
+
   function senhaAtendeTodosRequisitos(senha: string) {
     return REQUISITOS_SENHA.every((requisito) => requisito.teste(senha));
   }
@@ -489,7 +567,8 @@ export function AuthPage() {
         </button>
       </>}
 
-      {mode === 'reset' && <>
+      {mode === 'reset' && tokenKind === 'reset' && (
+        <>
         <h1>Defina uma nova senha</h1>
         <p className="muted">Use o link enviado para o seu e-mail.</p>
 
@@ -551,6 +630,9 @@ export function AuthPage() {
                 <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
                   Pedir novo link de redefinição
                 </button>
+                <button className="text-button" onClick={tryDeleteConfirm}>
+                  Este link é para excluir minha conta
+                </button>
               </>
             )}
             {validacaoTokenStatus === 'ja-usado' && (
@@ -558,6 +640,9 @@ export function AuthPage() {
                 <p className="error" role="alert">Este link de redefinição já foi utilizado. Solicite um novo link.</p>
                 <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
                   Pedir novo link de redefinição
+                </button>
+                <button className="text-button" onClick={tryDeleteConfirm}>
+                  Este link é para excluir minha conta
                 </button>
               </>
             )}
@@ -567,13 +652,66 @@ export function AuthPage() {
                 <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
                   Pedir novo link de redefinição
                 </button>
+                <button className="text-button" onClick={tryDeleteConfirm}>
+                  Este link é para excluir minha conta
+                </button>
               </>
             )}
+
+            {deleteConfirmStatus === 'verified' && (
+              <p className="notice" role="status">Conta excluída com sucesso.</p>
+            )}
+            {deleteConfirmError && <p className="error" role="alert">{deleteConfirmError}</p>}
           </>
         )}
-      </>}
+      </>)}
 
-      {mode !== 'confirm' && mode !== 'forgot' && mode !== 'reset' && <>
+      {mode === 'reset' && tokenKind !== 'reset' && (
+        <>
+          {validacaoTokenStatus === 'validando' && (
+            <p className="notice" role="status">Validando seu link de redefinição…</p>
+          )}
+          {validacaoTokenStatus === 'expirado' && (
+            <>
+              <p className="error" role="alert">Este link de redefinição expirou. Solicite um novo link.</p>
+              <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
+                Pedir novo link de redefinição
+              </button>
+              <button className="text-button" onClick={tryDeleteConfirm}>
+                Este link é para excluir minha conta
+              </button>
+            </>
+          )}
+          {validacaoTokenStatus === 'ja-usado' && (
+            <>
+              <p className="error" role="alert">Este link de redefinição já foi utilizado. Solicite um novo link.</p>
+              <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
+                Pedir novo link de redefinição
+              </button>
+              <button className="text-button" onClick={tryDeleteConfirm}>
+                Este link é para excluir minha conta
+              </button>
+            </>
+          )}
+          {validacaoTokenStatus === 'invalido' && (
+            <>
+              <p className="error" role="alert">Este link de redefinição é inválido. Solicite um novo link.</p>
+              <button className="text-button" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>
+                Pedir novo link de redefinição
+              </button>
+              <button className="text-button" onClick={tryDeleteConfirm}>
+                Este link é para excluir minha conta
+              </button>
+            </>
+          )}
+          {validacaoTokenStatus === null && (
+            <p className="notice" role="status">Validando seu link de redefinição…</p>
+          )}
+        </>
+      )}
+
+      {mode !== 'confirm' && mode !== 'forgot' && mode !== 'reset' && (
+        <>
       <h1>{mode === 'login' ? 'Seu próximo passo começa aqui.' : 'Crie seu espaço de trabalho.'}</h1>
 
       <p className="muted">Acompanhe seu perfil, suas vagas e cada etapa da candidatura.</p>
@@ -581,6 +719,23 @@ export function AuthPage() {
       <form onSubmit={submit} className="stack">
 
         <label>E-mail<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+
+        {socialProviders.length > 0 && <>
+          <p className="field-help" style={{ textAlign: 'center', color: 'var(--muted)' }}>Ou continue com</p>
+          <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            {socialProviders.map((provider) => (
+              <button
+                key={provider}
+                type="button"
+                className="button button-quiet"
+                disabled={busy}
+                onClick={() => void handleSocialLogin(provider)}
+              >
+                {SOCIAL_PROVIDER_LABELS[provider]}
+              </button>
+            ))}
+          </div>
+        </>}
 
         {mode === 'register' && <>
           <label>Nome completo<input required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
@@ -636,6 +791,8 @@ export function AuthPage() {
 
         {error && <p className="error" role="alert">{error}</p>}
 
+        {socialError && <p className="error" role="alert">{socialError}</p>}
+
         <button className="button button-primary" disabled={busy || (mode === 'register' && (!senhaAtendeTodosRequisitos(password) || fullName === '' || displayName === '' || Boolean(phone && !phoneConsent) || phoneValidationError !== undefined))}>
           {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
         </button>
@@ -661,7 +818,7 @@ export function AuthPage() {
 
       <p className="tiny muted">Sessões protegidas por cookies seguros e validação CSRF.</p>
 
-      </>}
+      </>)}
 
     </section>
 

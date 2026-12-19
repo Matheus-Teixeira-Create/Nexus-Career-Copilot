@@ -199,6 +199,31 @@ export const endpoints = {
 
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
 
+  oauthProviders: () => api<string[]>('/auth/oauth/providers', { method: 'GET' }),
+
+  oauthStart: (provider: string, intent: 'login' | 'link' = 'login') =>
+    api<{ url: string }>(`/auth/oauth/${provider}/start?intent=${intent}`, {
+      method: 'GET',
+    }),
+
+  oauthLinkStart: () =>
+    api<{ url: string }>('/auth/oauth/google/start?intent=link', {
+      method: 'GET',
+    }),
+
+  oauthUnlink: (provider: string) =>
+    api<void>(`/auth/oauth/${provider}`, { method: 'DELETE' }),
+
+  oauthDeleteRequest: () =>
+    api<{ message: string }>('/auth/me/delete-request', { method: 'POST' }),
+
+  deleteConfirm: (token: string) =>
+    api<{ message: string }>('/auth/me/delete-confirm', {
+      method: 'POST',
+      body: { token },
+    }),
+
+
   updateProfile: (data: {
     full_name?: string | null;
     display_name?: string | null;

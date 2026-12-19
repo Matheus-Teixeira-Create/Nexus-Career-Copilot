@@ -88,6 +88,8 @@ class UserResponse(BaseModel):
     display_name: str | None = None
     phone: str | None = None
     has_phone_consent: bool = False
+    linked_providers: list[str] = []
+    has_password: bool = False
 
 
 class GenericMessageResponse(BaseModel):
