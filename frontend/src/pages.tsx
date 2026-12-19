@@ -549,12 +549,13 @@ export function JobsPage() {
   const [notice, setNotice] = useState('');
 
   const [reloadKey, setReloadKey] = useState(0);
+  const [attribution, setAttribution] = useState<string | null>(null);
 
   useEffect(() => { let alive = true; endpoints.savedJobs().then((value) => { if (alive) { setSavedJobs(value); setError(''); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof ApiError ? cause.message : 'Não foi possível carregar vagas salvas.'); }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, [reloadKey]);
 
   async function runSearch() {
 
-    setSearching(true); setError(''); setNotice(''); setResults(null);
+    setSearching(true); setError(''); setNotice(''); setResults(null); setAttribution(null);
 
     try {
 
@@ -569,6 +570,8 @@ export function JobsPage() {
       else if (response.reason_code) setNotice(MISSING_LABELS[response.reason_code] ?? 'A busca foi bloqueada pela API.');
 
       else setResults(response.search);
+
+      if (response.search?.provider_ids?.includes('adzuna')) setAttribution('Vagas fornecidas por Adzuna');
 
     } catch (cause) { setError(cause instanceof ApiError ? cause.message : 'Não foi possível buscar vagas.'); }
 
@@ -598,7 +601,7 @@ export function JobsPage() {
 
     {error && <div className="error" role="alert">{error} {retryButton(() => setReloadKey((n) => n + 1))}</div>}{notice && <p className="notice" role="status">{notice}</p>}
 
-    {results && <section className="jobs-section"><div className="section-heading"><div><p className="eyebrow">RESULTADO DA API</p><h2>{results.items.length ? `${results.items.length} vagas encontradas` : 'Busca concluída'}</h2><p className="muted">{results.message}</p></div></div>
+    {results && <section className="jobs-section"><div className="section-heading"><div><p className="eyebrow">RESULTADO DA API</p><h2>{results.items.length ? `${results.items.length} vagas encontradas` : 'Busca concluída'}</h2><p className="muted">{results.message}</p>{attribution && <p className="muted">{attribution}</p>}</div></div>
 
       {results.items.length ? <div className="jobs-grid">{results.items.map((item) => <VacancyCard key={item.vacancy_id} id={item.vacancy_id} vacancy={item.vacancy} score={item.compatibility.score} onSave={() => toggleSaved(item.vacancy_id)} saved={savedJobs.some((job) => job.vacancy_id === item.vacancy_id)}/>)}</div> : <PageState kind="empty" message="A API não retornou vagas para esta busca."/>}
 

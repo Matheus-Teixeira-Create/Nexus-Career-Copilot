@@ -116,6 +116,8 @@ class Settings:
     google_client_secret: str | None = field(default=None, repr=False)
     linkedin_client_id: str | None = None
     linkedin_client_secret: str | None = field(default=None, repr=False)
+    adzuna_app_id: str | None = field(default=None, repr=False)
+    adzuna_app_key: str | None = field(default=None, repr=False)
     database_url: str | None = field(default=None, repr=False)
     jwt_secret_key: str | None = field(default=None, repr=False)
     jwt_issuer: str = "nexus-career-copilot"
@@ -227,6 +229,8 @@ class Settings:
             google_client_secret=optional_value("GOOGLE_CLIENT_SECRET"),
             linkedin_client_id=optional_value("LINKEDIN_CLIENT_ID"),
             linkedin_client_secret=optional_value("LINKEDIN_CLIENT_SECRET"),
+            adzuna_app_id=optional_value("ADZUNA_APP_ID"),
+            adzuna_app_key=optional_value("ADZUNA_APP_KEY"),
             database_url=optional_value("DATABASE_URL"),
             jwt_secret_key=optional_value("JWT_SECRET_KEY"),
             jwt_issuer=jwt_issuer,

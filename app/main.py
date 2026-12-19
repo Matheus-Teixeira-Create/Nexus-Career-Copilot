@@ -31,6 +31,7 @@ from app.security.rate_limiting import (
     UsageRateLimiter,
     UsageRateLimitPolicy,
 )
+from app.providers.adzuna import AdzunaProvider
 from app.providers.job_search import JobSearchProvider
 from app.services.job_search_service import JobSearchService
 from config.settings import Settings, SettingsError
@@ -164,7 +165,15 @@ def create_app(
         ),
         fingerprint_key=fingerprint_key,
     )
-    configured_job_providers = tuple(job_search_providers)
+    discovered_providers: list[JobSearchProvider] = list(job_search_providers)
+    if app_settings.adzuna_app_id and app_settings.adzuna_app_key:
+        discovered_providers.append(
+            AdzunaProvider(
+                app_id=app_settings.adzuna_app_id,
+                app_key=app_settings.adzuna_app_key,
+            )
+        )
+    configured_job_providers = tuple(discovered_providers)
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
     JobSearchService(configured_job_providers)
 
