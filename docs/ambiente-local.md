@@ -85,6 +85,7 @@ O proxy do Vite encaminha `/auth` e `/me` para `http://127.0.0.1:8000`. No naveg
 - `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`: habilitam o provedor LinkedIn no login social quando ambos estão preenchidos.
 - `PASSWORD_MIN_LENGTH` define o comprimento mínimo da senha (padrão: 6). É a mesma constante usada no backend e no frontend; veja `app/security/password_policy.py`.
 - `PASSWORD_RESET_TOKEN_TTL_HOURS` define a validade em horas do token de redefinição de senha (padrão: 1).
+- `ADZUNA_APP_ID` e `ADZUNA_APP_KEY`: credenciais gratuitas do provedor de busca de vagas Adzuna (cadastre em https://developer.adzuna.com/). O provedor só é injetado quando ambas estão definidas no ambiente do processo; sem elas, o painel informa que não há provedor de vagas configurado e não busca nem simula vagas. Revise termos, limites de uso e atribuição da fonte antes de preencher e ativar. Nunca versione esses valores.
 
 ## Campos de perfil e consentimento de telefone
 

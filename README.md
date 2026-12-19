@@ -270,6 +270,27 @@ GitHub Actions é a primeira opção a avaliar para verificações leves e taref
 4. Desenvolver integrações de candidatura apenas para plataformas e organizações que autorizem esse uso.
 5. Habilitar automação e implantação em nuvem após controles de consentimento, rate limiting compartilhado, privacidade e observabilidade.
 
+## Provedor de busca de vagas (Adzuna — Issue #43)
+
+O primeiro provedor autorizado de busca de vagas é a [Adzuna](https://developer.adzuna.com/), fonte gratuita com API oficial REST, sem scraping nem automação de navegador. A decisão de fonte, autorização, custos e retenção foi registrada antes de qualquer ativação (veja a tabela comparativa e os termos da fonte no cadastro).
+
+### Por que a Adzuna
+- API oficial e gratuita, cadastro mediante `app_id` e `app_key`.
+- Respostas JSON, busca por país (inclui Brasil, endpoint `br`), paginação por página.
+- Filtros por cargo, localização, salário mínimo/máximo e tempo integral.
+- Custo zero; nenhum provedor pago é ativado.
+
+Antes de ativar, revise os termos da Adzuna (atribuição, limites de requisição e retenção de dados). O adaptador declara `attribution_required=True`, mas o cumprimento operacional (exibir atribuição, respeitar taxa e retenção) é de responsabilidade de quem habilita a fonte.
+
+### Ativação
+1. Cadastre-se em https://developer.adzuna.com/ e obtenha `app_id` e `app_key` (gratuito).
+2. Defina `ADZUNA_APP_ID` e `ADZUNA_APP_KEY` no ambiente do processo (carregue o `.env` local antes de iniciar o backend; veja `docs/ambiente-local.md`). Nunca versione esses valores.
+3. Reinicie a API. Com as chaves, o provedor é injetado automaticamente e o painel passa a mostrar "Tudo pronto para buscar" quando perfil e critérios também estiverem OK. Nos resultados da Adzuna, o painel exibe a atribuição "Vagas fornecidas por Adzuna".
+
+Sem as chaves, a lista de provedores fica vazia (`providers_enabled_count=0`): o painel mostra "Nexus em espera: nenhum provedor de vagas configurado", a API responde `nenhum_provedor_configurado` com "nenhuma vaga foi simulada" e não cria vagas fictícias. O endpoint de resultados ainda pode mostrar vagas reais já existentes no catálogo local.
+
+Em falha de provedor, os resultados válidos de outras fontes são preservados (estado `falha_parcial`) e nenhuma vaga fictícia é criada. Em timeout ou indisponibilidade total, o estado é `provedores_indisponíveis` sem inventar resultados.
+
 ## Licença
 
 Ainda não foi escolhida uma licença. Adicione uma antes de distribuir o projeto ou aceitar contribuições.
