@@ -64,6 +64,12 @@ class UserORM(Base):
     nexus_activities: Mapped[list["NexusActivityORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    social_identities: Mapped[list["SocialIdentityORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    account_delete_requests: Mapped[list["AccountDeleteRequestORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -677,6 +683,57 @@ class NexusActivityORM(Base):
     items_count: Mapped[int | None] = mapped_column()
 
     user: Mapped[UserORM] = relationship(back_populates="nexus_activities")
+
+
+class SocialIdentityORM(Base):
+    """Vínculo entre uma conta Nexus e um provedor social externo.
+
+    O par (provider, subject) identifica de forma estável a conta no provedor
+    e nunca é reutilizado como e-mail da conta Nexus.
+    """
+
+    __tablename__ = "social_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_social_identity_provider_subject"),
+        UniqueConstraint("user_id", "provider", name="uq_social_identity_user_provider"),
+        Index("ix_social_identities_user_id", "user_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    subject: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="social_identities")
+
+
+class AccountDeleteRequestORM(Base):
+    """Link de uso único para exclusão de conta sem senha (login social)."""
+
+    __tablename__ = "account_delete_requests"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_account_delete_request_token_hash"),
+        Index("ix_account_delete_requests_user_id", "user_id"),
+        Index("ix_account_delete_requests_expires_at", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[UserORM] = relationship(back_populates="account_delete_requests")
 
 
 class RateLimitEventORM(Base):

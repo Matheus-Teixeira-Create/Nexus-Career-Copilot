@@ -3,19 +3,21 @@
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Literal, Iterator
 import hashlib
 import hmac
 import logging
 import secrets
-from typing import Iterator
 from uuid import UUID
 
+import httpx
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    AccountDeleteRequestORM,
     ApplicationDraftORM,
     ApplicationORM,
     AuthSessionORM,
@@ -25,10 +27,23 @@ from app.db.models import (
     RefreshTokenORM,
     SavedJobORM,
     SearchCriteriaORM,
+    SocialIdentityORM,
     UserORM,
 )
+from app.repositories.account_delete_request_repository import (
+    AccountDeleteRequestRepository,
+)
 from app.repositories.auth_session_repository import AuthSessionRepository
+from app.repositories.social_identity_repository import SocialIdentityRepository
 from app.repositories.user_repository import UserRepository
+from app.security.oauth_client import OAuthClient, OAuthProviderError, ProviderUser
+from app.security.oauth_state import (
+    OAuthSessionData,
+    build_oauth_session_data,
+    code_challenge_from_verifier,
+    decode_cookie,
+    encode_cookie,
+)
 from app.security.password_policy import PasswordPolicyError, validate_password
 from app.security.passwords import PasswordManager, get_password_manager
 from app.security.phone import normalize_phone
@@ -128,6 +143,17 @@ class SessionCredentials:
     refresh_expires_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class OAuthCallbackResult:
+    """Resultado do callback de login social."""
+
+    action: Literal["login", "link_done", "redirect_login_error"]
+    credentials: SessionCredentials | None = None
+    error_code: str | None = None
+    provider: str | None = None
+    message: str = ""
+
+
 def _utc(value: datetime) -> datetime:
     """Normaliza timestamps do SQLite, que pode remover a informação de fuso."""
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
@@ -135,6 +161,22 @@ def _utc(value: datetime) -> datetime:
 
 def _token_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+NOME_RESERVA = "Usuário"
+NOME_MAXIMO = 120
+
+
+def _limpar_nome(nome: str | None) -> str:
+    """Remove caracteres de controle, espaços nas pontas e retorna o nome limpo.
+
+    Caracteres de controle (U+0000 a U+001F e U+007F) são descartados para não
+    poluir nem expor nomes inseguros vindos do provedor social.
+    """
+    if not isinstance(nome, str):
+        return ""
+    sem_controle = "".join(ch for ch in nome if ord(ch) >= 0x20 and ord(ch) != 0x7F)
+    return sem_controle.strip()
 
 
 @contextmanager
@@ -291,10 +333,11 @@ class AuthenticationService:
                 ApplicationORM,
                 NexusActivityORM,
                 SavedJobORM,
-                RefreshTokenORM,
                 AuthSessionORM,
                 EmailVerificationTokenORM,
                 PasswordResetTokenORM,
+                SocialIdentityORM,
+                AccountDeleteRequestORM,
             ):
                 self.session.execute(
                     table.__table__.delete().where(table.user_id == user.id)
@@ -746,6 +789,253 @@ class AuthenticationService:
         ).all()
         for token_record in tokens:
             token_record.used_at = now
+
+    def _oauth_client(self) -> OAuthClient:
+        return OAuthClient(self.settings)
+
+    def _issue_session(self, user: UserORM, now: datetime) -> SessionCredentials:
+        refresh_ttl = timedelta(days=self.settings.refresh_token_ttl_days)
+        session_expires_at = now + refresh_ttl
+        refresh_token = secrets.token_urlsafe(48)
+        csrf_token = secrets.token_urlsafe(32)
+        auth_session, _ = self.sessions.create(
+            self.session,
+            user.id,
+            session_expires_at,
+            _token_hash(csrf_token),
+            _token_hash(refresh_token),
+            session_expires_at,
+        )
+        access_token = self._token_manager().issue(user.id, auth_session.id, now)
+        return SessionCredentials(
+            user=user,
+            session_id=auth_session.id,
+            access_token=access_token,
+            refresh_token=refresh_token,
+            csrf_token=csrf_token,
+            refresh_expires_at=session_expires_at,
+        )
+
+    def oauth_start_data(
+        self, provider: str, intent: Literal["login", "link"]
+    ) -> tuple[OAuthSessionData, str]:
+        client = self._oauth_client()
+        provider_config = client.get_provider(provider)
+        if provider_config is None:
+            raise OAuthProviderError()
+        data = build_oauth_session_data(self.settings, provider, intent)
+        redirect_uri = self.settings.oauth_redirect_uri(provider)
+        params = {
+            "client_id": provider_config.client_id,
+            "redirect_uri": redirect_uri,
+            "scope": " ".join(provider_config.scopes),
+            "response_type": "code",
+            "state": data.state,
+            "nonce": data.nonce,
+            "code_challenge": code_challenge_from_verifier(data.code_verifier),
+            "code_challenge_method": "S256",
+            "prompt": "consent" if intent == "login" else "login",
+        }
+        query = "&".join(f"{key}={value}" for key, value in params.items())
+        auth_url = f"{provider_config.authorization_url}?{query}"
+        return data, auth_url
+
+    def oauth_login_or_link(
+        self,
+        provider: str,
+        code: str | None,
+        error: str | None,
+        cookie_value: str | None,
+        principal: AuthenticatedPrincipal | None,
+        now: datetime,
+    ) -> OAuthCallbackResult:
+        if error or not code or not cookie_value:
+            return OAuthCallbackResult(
+                action="redirect_login_error", error_code="falha_no_login_social"
+            )
+        session_data = decode_cookie(self.settings, cookie_value)
+        if session_data is None or session_data.provider != provider:
+            return OAuthCallbackResult(
+                action="redirect_login_error", error_code="falha_no_login_social"
+            )
+        client = self._oauth_client()
+        provider_config = client.get_provider(provider)
+        if provider_config is None:
+            return OAuthCallbackResult(
+                action="redirect_login_error", error_code="provedor_indisponivel"
+            )
+        try:
+            tokens = client.exchange_code(
+                provider_config,
+                code,
+                session_data.code_verifier,
+                self.settings.oauth_redirect_uri(provider),
+            )
+        except OAuthProviderError:
+            return OAuthCallbackResult(
+                action="redirect_login_error", error_code="falha_no_login_social"
+            )
+        id_token = tokens.get("id_token")
+        if not id_token:
+            return OAuthCallbackResult(
+                action="redirect_login_error", error_code="falha_no_login_social"
+            )
+        try:
+            provider_user = client.validate_and_get_user(
+                provider, id_token, session_data.nonce
+            )
+        except OAuthProviderError:
+            return OAuthCallbackResult(
+                action="redirect_login_error", error_code="falha_no_login_social"
+            )
+        if not provider_user.email_verified or not provider_user.email:
+            return OAuthCallbackResult(
+                action="redirect_login_error",
+                error_code="email_nao_verificado_no_provedor",
+            )
+
+        with _write_transaction(self.session):
+            existing_identity = self.session.scalar(
+                select(SocialIdentityORM).where(
+                    SocialIdentityORM.provider == provider,
+                    SocialIdentityORM.subject == provider_user.sub,
+                )
+            )
+            if existing_identity is not None:
+                if session_data.intent == "link":
+                    if existing_identity.user_id == principal.user.id:
+                        return OAuthCallbackResult(
+                            action="link_done",
+                            provider=provider,
+                            message="Identidade já vinculada.",
+                        )
+                    return OAuthCallbackResult(
+                        action="redirect_login_error",
+                        error_code="falha_no_login_social",
+                    )
+                user = self.users.get_by_id(self.session, existing_identity.user_id)
+                if user is None or not user.is_active:
+                    return OAuthCallbackResult(
+                        action="redirect_login_error", error_code="falha_no_login_social"
+                    )
+                credentials = self._issue_session(user, now)
+                return OAuthCallbackResult(
+                    action="login", credentials=credentials
+                )
+
+            if session_data.intent == "link":
+                if principal is None:
+                    return OAuthCallbackResult(
+                        action="redirect_login_error", error_code="falha_no_login_social"
+                    )
+                other_identity = self.session.scalar(
+                    select(SocialIdentityORM).where(
+                        SocialIdentityORM.provider == provider,
+                        SocialIdentityORM.subject == provider_user.sub,
+                    )
+                )
+                if other_identity is not None:
+                    return OAuthCallbackResult(
+                        action="redirect_login_error",
+                        error_code="falha_no_login_social",
+                    )
+                social = SocialIdentityORM(
+                    user_id=principal.user.id,
+                    provider=provider,
+                    subject=provider_user.sub,
+                )
+                self.session.add(social)
+                self.session.flush()
+                return OAuthCallbackResult(
+                    action="link_done", provider=provider,
+                    message="Provedor vinculado com sucesso.",
+                )
+
+            normalized_email = provider_user.email.casefold()
+            existing_user = self.users.get_by_normalized_email(
+                self.session, normalized_email
+            )
+            if existing_user is not None:
+                return OAuthCallbackResult(
+                    action="redirect_login_error",
+                    error_code="email_ja_cadastrado",
+                )
+
+            nome_bruto = provider_user.name or provider_user.email.split("@")[0]
+            nome = _limpar_nome(nome_bruto) or NOME_RESERVA
+            nome = nome[:NOME_MAXIMO]
+            primeiro_nome = (nome.split()[0] if nome.split() else NOME_RESERVA)[:NOME_MAXIMO]
+            user = self.users.create(
+                self.session,
+                normalized_email,
+                normalized_email,
+                password_hash=None,
+                email_verified=True,
+                full_name=nome,
+                display_name=primeiro_nome,
+                phone_e164=None,
+                phone_consent_at=None,
+                phone_consent_version=None,
+            )
+            social = SocialIdentityORM(
+                user_id=user.id, provider=provider, subject=provider_user.sub
+            )
+            self.session.add(social)
+            self.session.flush()
+            credentials = self._issue_session(user, now)
+            return OAuthCallbackResult(
+                action="login", credentials=credentials
+            )
+
+    def oauth_unlink(self, principal: AuthenticatedPrincipal, provider: str) -> bool:
+        """Desvincula um provedor social da conta autenticada.
+
+        Recusa se for o único meio de entrada (conta sem senha e sem outra
+        identidade social).
+        """
+        user = principal.user
+        has_password = bool(user.password_hash)
+        linked = self.get_linked_providers(user)
+        if not has_password and len(linked) <= 1 and provider in linked:
+            return False
+        social = SocialIdentityRepository()
+        return social.delete(self.session, user.id, provider)
+
+    def create_delete_request(self, user: UserORM, settings: Settings) -> str:
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = _token_hash(raw_token)
+        expires_at = datetime.now(UTC) + timedelta(minutes=30)
+        AccountDeleteRequestRepository().create(
+            self.session, user.id, token_hash, expires_at
+        )
+        return raw_token
+
+    def confirm_delete_request(
+        self, token_hash: str, principal: AuthenticatedPrincipal
+    ) -> None:
+        request = AccountDeleteRequestRepository().get_by_token_hash(
+            self.session, token_hash
+        )
+        expires_at = request.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if (
+            request is None
+            or request.used_at is not None
+            or request.user_id != principal.user.id
+            or datetime.now(UTC) > expires_at
+        ):
+            raise AuthenticationInputError("Link de exclusão inválido ou expirado.")
+        request.used_at = datetime.now(UTC)
+        self.session.add(request)
+        self.session.flush()
+        self.delete_account(principal, "", email_confirmation_token=token_hash)
+
+    def get_linked_providers(self, user: UserORM) -> list[str]:
+        return SocialIdentityRepository().list_providers_by_user(self.session, user.id)
+
+    def user_has_password(self, user: UserORM) -> bool:
+        return bool(user.password_hash)
 
     def _validate_new_password(self, password: str) -> None:
         try:

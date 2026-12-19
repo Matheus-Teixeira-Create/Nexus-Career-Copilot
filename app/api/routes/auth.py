@@ -3,9 +3,11 @@
 from datetime import UTC, datetime
 import logging
 import secrets
+from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.dependencies import (
     get_authentication_service,
@@ -29,9 +31,9 @@ from app.schemas.auth import (
     ValidateResetTokenResponse,
 )
 from app.security.phone import mask_phone
+from app.repositories.social_identity_repository import SocialIdentityRepository
 from app.services.authentication_service import (
     PHONE_CONSENT_VERSION,
-    AuthenticatedPrincipal,
     AuthenticatedPrincipal,
     AuthenticationInputError,
     AuthenticationService,
@@ -40,9 +42,12 @@ from app.services.authentication_service import (
     EmailVerificationResult,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
+    OAuthCallbackResult,
+    OAuthProviderError,
     PasswordResetResult,
     PasswordResetTokenStatus,
 )
+from app.services.email_delivery import create_email_delivery
 from config.settings import Settings, SettingsError
 
 
@@ -94,7 +99,9 @@ def _clear_auth_cookies(response: Response, settings: Settings) -> None:
         response.delete_cookie(name, **common)
 
 
-def _enforce_rate_limit(request: Request, action: str, email: str) -> None:
+def _enforce_rate_limit(
+    request: Request, action: str, email: str, user_id: UUID | str | None = None
+) -> None:
     """Usa o peer da conexão; X-Forwarded-For vale apenas por proxies confiáveis."""
     client_ip = request.client.host if request.client is not None else "unknown-client"
     forwarded_for = request.headers.get("X-Forwarded-For")
@@ -102,7 +109,9 @@ def _enforce_rate_limit(request: Request, action: str, email: str) -> None:
         client_ip, forwarded_for
     )
     try:
-        retry_after = request.app.state.auth_rate_limiter.check(action, effective_ip, email)
+        retry_after = request.app.state.auth_rate_limiter.check(
+            action, effective_ip, email, user_id=user_id
+        )
     except Exception as error:
         # Uma falha do armazenamento nunca libera a tentativa de autenticação.
         request_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
@@ -370,9 +379,168 @@ def logout(
     return response
 
 
+def _oauth_cookie_response(
+    redirect_url: str,
+    cookie_value: str | None,
+    settings: Settings,
+    clear: bool = False,
+) -> RedirectResponse:
+    response = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+    common = {
+        "secure": settings.auth_cookie_secure,
+        "samesite": settings.auth_cookie_samesite,
+        "path": "/",
+        "httponly": True,
+    }
+    if clear:
+        response.delete_cookie("nexus_oauth_state", **common)
+    elif cookie_value:
+        response.set_cookie(
+            "nexus_oauth_state",
+            cookie_value,
+            max_age=600,
+            **common,
+        )
+    return response
+
+
+@router.get("/oauth/providers", response_model=list[str])
+def oauth_providers(
+    settings: Settings = Depends(get_settings),
+) -> list[str]:
+    """Provedores sociais habilitados (apenas nomes, sem credenciais)."""
+    return settings.enabled_oauth_providers()
+
+
+@router.get("/oauth/{provider}/start")
+def oauth_start(
+    provider: str,
+    intent: Literal["login", "link"] = "login",
+    request: Request = None,
+    settings: Settings = Depends(get_settings),
+    service: AuthenticationService = Depends(get_authentication_service),
+    principal: AuthenticatedPrincipal | None = Depends(get_current_principal),
+) -> RedirectResponse:
+    if intent not in ("login", "link"):
+        raise HTTPException(status_code=404, detail="Provedor não encontrado.")
+    if intent == "link" and principal is None:
+        raise HTTPException(status_code=401, detail="Sessão inválida.")
+    if request is not None:
+        action = "oauth_start_link" if intent == "link" else "oauth_start_login"
+        if intent == "link":
+            # Chave de conta = ID do usuário via HMAC; nunca o e-mail.
+            _enforce_rate_limit(request, action, "", user_id=principal.user.id)
+        else:
+            _enforce_rate_limit(request, action, "")
+    try:
+        data, auth_url = service.oauth_start_data(provider, intent)
+    except OAuthProviderError:
+        raise HTTPException(status_code=404, detail="Provedor não encontrado.")
+    return _oauth_cookie_response(auth_url, encode_cookie(settings, data), settings)
+
+
+@router.get("/oauth/{provider}/callback")
+def oauth_callback(
+    provider: str,
+    code: str | None = None,
+    error: str | None = None,
+    request: Request = None,
+    settings: Settings = Depends(get_settings),
+    service: AuthenticationService = Depends(get_authentication_service),
+    principal: AuthenticatedPrincipal | None = Depends(get_current_principal),
+) -> RedirectResponse:
+    if request is not None:
+        _enforce_rate_limit(request, "oauth_callback", "")
+    cookie_value = request.cookies.get("nexus_oauth_state") if request else None
+    result = service.oauth_login_or_link(
+        provider, code, error, cookie_value, principal, datetime.now(UTC)
+    )
+    response = _oauth_cookie_response("/login", None, settings, clear=True)
+    if result.action == "link_done":
+        response = RedirectResponse(
+            url="/perfil?social=linked", status_code=status.HTTP_302_FOUND
+        )
+    elif result.action == "redirect_login_error":
+        response = RedirectResponse(
+            url=f"/login?erro={result.error_code or 'falha_no_login_social'}",
+            status_code=status.HTTP_302_FOUND,
+        )
+    elif result.action == "login" and result.credentials is not None:
+        _set_auth_cookies(response, result.credentials, settings)
+        response = RedirectResponse(url="/", status_code=status.HTTP_302_FOUND)
+    return response
+
+
+@router.delete(
+    "/oauth/{provider}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+def oauth_unlink(
+    provider: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> Response:
+    if not service.oauth_unlink(principal, provider):
+        raise HTTPException(status_code=403, detail="Não é possível desvincular o único meio de entrada da conta.")
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post(
+    "/me/delete-request",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=GenericMessageResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def oauth_delete_request(
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    service: AuthenticationService = Depends(get_authentication_service),
+    settings: Settings = Depends(get_settings),
+) -> GenericMessageResponse:
+    _enforce_rate_limit(request, "delete_account", str(principal.user.email or ""))
+    raw_token = service.create_delete_request(principal.user, settings)
+    delivery = create_email_delivery(settings)
+    base = settings.site_base_url.rstrip("/") if settings.site_base_url else ""
+    link = f"{base}/nova-senha?token={raw_token}"
+    try:
+        delivery.send_reset_link(str(principal.user.email or ""), link)
+    except Exception:
+        _logger.error(
+            "Falha ao enviar link de exclusão (tipo=%s).",
+            type(Exception).__name__,
+        )
+    return GenericMessageResponse(
+        message="Se a conta estiver sem senha, você receberá um link de confirmação de exclusão por e-mail."
+    )
+
+
+@router.post(
+    "/me/delete-confirm",
+    status_code=status.HTTP_200_OK,
+    response_model=GenericMessageResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def oauth_delete_confirm(
+    request: Request,
+    payload: DeleteAccountRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> GenericMessageResponse:
+    _enforce_rate_limit(request, "delete_account", str(principal.user.email or ""))
+    try:
+        service.confirm_delete_request(payload.token, principal)
+    except AuthenticationInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    return GenericMessageResponse(message="Conta excluída com sucesso.")
+
+
 @router.get("/me", response_model=UserResponse)
 def get_authenticated_user(
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    service: AuthenticationService = Depends(get_authentication_service),
 ) -> UserResponse:
     user = principal.user
     return UserResponse(
@@ -383,6 +551,8 @@ def get_authenticated_user(
         display_name=user.display_name,
         phone=mask_phone(user.phone_e164),
         has_phone_consent=user.phone_consent_at is not None,
+        linked_providers=service.get_linked_providers(user),
+        has_password=service.user_has_password(user),
     )
 
 

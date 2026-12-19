@@ -121,6 +121,18 @@ A API oferece o fluxo "Esqueci minha senha" em `/auth`:
   Se o e-mail ainda não estava verificado, a redefinição bem-sucedida também o
   marca como verificado.
 
+### Login social (Google/LinkedIn)
+
+O login social usa OAuth/OpenID Connect com Google e LinkedIn. Não há provedor habilitado por padrão; ativar depende de definir as variáveis de ambiente correspondentes e de revisão de permissão e termos de cada provedor.
+
+As variáveis de ambiente (apenas nomes, sem credenciais) são:
+
+- `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: habilitam o provedor Google quando ambos estão preenchidos.
+- `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`: habilitam o provedor LinkedIn quando ambos estão preenchidos.
+- `SITE_BASE_URL`: obrigatório para login social; usado para montar o endereço de redirecionamento exato de cada provedor, no formato `{SITE_BASE_URL}/auth/oauth/{provider}/callback`.
+
+As regras de vínculo seguem o princípio de que uma conta sem senha não pode ficar sem nenhum meio de entrada: não é possível desvincular o único provedor social de uma conta sem senha, e a exclusão de conta sem senha exige confirmação por link enviado ao e-mail.
+
 ### Política de senha (cadastro e redefinição)
 
 Uma política única, compartilhada por cadastro e redefinição de senha, é

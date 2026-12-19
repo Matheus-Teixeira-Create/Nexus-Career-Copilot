@@ -6,6 +6,8 @@ export type User = {
   display_name: string | null;
   phone: string | null;
   has_phone_consent: boolean;
+  linked_providers: string[];
+  has_password: boolean;
 };
 
 export type NexusStatus = {
