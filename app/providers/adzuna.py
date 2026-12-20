@@ -93,13 +93,21 @@ class AdzunaProvider:
                 self.provider_id,
                 type(error).__name__,
             )
-            raise JobProviderUnavailable(self.provider_id, "timeout_provedor") from None
+            raise JobProviderUnavailable(self.provider_id, "falha_temporaria") from None
         except HTTPStatusError as error:
+            status_code = error.response.status_code if error.response is not None else 0
             _logger.warning(
-                "Falha de busca externa (provedor=%s, tipo=%s).",
+                "Falha de busca externa (provedor=%s, tipo=%s, status=%s).",
                 self.provider_id,
                 type(error).__name__,
+                status_code,
             )
+            if status_code in (401, 403):
+                raise JobProviderUnavailable(self.provider_id, "chave_invalida") from None
+            if status_code == 429:
+                raise JobProviderUnavailable(self.provider_id, "limite_atingido") from None
+            if 500 <= status_code < 600:
+                raise JobProviderUnavailable(self.provider_id, "falha_temporaria") from None
             raise JobProviderUnavailable(self.provider_id, "resposta_invalida") from None
         except RequestError as error:
             _logger.warning(
@@ -107,7 +115,7 @@ class AdzunaProvider:
                 self.provider_id,
                 type(error).__name__,
             )
-            raise JobProviderUnavailable(self.provider_id, "provedor_indisponivel") from None
+            raise JobProviderUnavailable(self.provider_id, "falha_temporaria") from None
         try:
             payload = response.json()
         except ValueError as error:

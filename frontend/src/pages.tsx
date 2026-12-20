@@ -210,7 +210,7 @@ export function ProfilePage() {
 
       const basics = { name: profile.name, professional_summary: profile.professional_summary, location: profile.location, technical_skills: profile.technical_skills, behavioral_skills: profile.behavioral_skills, technologies: profile.technologies };
 
-      setProfile(await endpoints.saveProfile(basics, exists)); setExists(true); setNotice('Perfil salvo.');
+      setProfile(await endpoints.saveProfile(basics, exists)); setExists(true); setNotice('Salvo com sucesso.');
 
     }
 
@@ -314,7 +314,7 @@ export function ProfilePage() {
 
     <PageHeader eyebrow="SEU PERFIL" title="Perfil profissional" description="Edite os dados principais e confira seus registros profissionais."/>
 
-    {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status" aria-live="polite">{notice}</p>}
 
     <form className="panel form-panel stack" onSubmit={save}>
 
@@ -488,7 +488,7 @@ export function CriteriaPage() {
 
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
 
-    try { setCriteria(await endpoints.saveCriteria(criteria, exists)); setExists(true); setNotice('Critérios salvos.'); }
+    try { setCriteria(await endpoints.saveCriteria(criteria, exists)); setExists(true); setNotice('Salvo com sucesso.'); }
 
     catch (cause) {
 
@@ -508,7 +508,7 @@ export function CriteriaPage() {
 
     <PageHeader eyebrow="DIREÇÃO DA BUSCA" title="Critérios de busca" description="Essas preferências orientam a busca e a compatibilidade das vagas."/>
 
-    {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status" aria-live="polite">{notice}</p>}
 
     <form className="panel form-panel stack" onSubmit={save}>
 
@@ -561,15 +561,32 @@ export function JobsPage() {
 
       const response = await endpoints.search();
 
-      if (response.reason_code === 'no_providers_configured') setNotice('Nexus em espera: nenhum provedor de vagas configurado. Nenhuma vaga foi simulada.');
+      const providerFailures = response.search?.failures ?? [];
+      const hasKeyOrLimitFailure = providerFailures.some(
+        (f) => f.code === 'chave_invalida' || f.code === 'limite_atingido'
+      );
+      const hasTemporaryFailure = providerFailures.some(
+        (f) => f.code === 'falha_temporaria' || f.code === 'timeout_provedor'
+      );
 
-      else if (response.reason_code === 'criteria_missing') setNotice('Defina seus critérios de busca antes de pesquisar.');
-
-      else if (response.reason_code === 'partial_provider_failure') { setNotice(MISSING_LABELS[response.reason_code]); setResults(response.search); }
-
-      else if (response.reason_code) setNotice(MISSING_LABELS[response.reason_code] ?? 'A busca foi bloqueada pela API.');
-
-      else setResults(response.search);
+      if (response.reason_code === 'no_providers_configured') {
+        setNotice('Nexus em espera: nenhum provedor de vagas configurado. Nenhuma vaga foi simulada.');
+      } else if (response.reason_code === 'criteria_missing') {
+        setNotice('Defina seus critérios de busca antes de pesquisar.');
+      } else if (hasKeyOrLimitFailure) {
+        setNotice('O provedor recusou a chave de acesso ou o limite de consultas foi atingido. Verifique a configuração do Adzuna.');
+        setResults(response.search);
+      } else if (hasTemporaryFailure) {
+        setNotice('Falha temporária ao consultar os provedores de vagas. Tente novamente em instantes.');
+        setResults(response.search);
+      } else if (response.reason_code === 'partial_provider_failure') {
+        setNotice(MISSING_LABELS[response.reason_code]);
+        setResults(response.search);
+      } else if (response.reason_code) {
+        setNotice(MISSING_LABELS[response.reason_code] ?? 'A busca foi bloqueada pela API.');
+      } else {
+        setResults(response.search);
+      }
 
       if (response.search?.provider_ids?.includes('adzuna')) setAttribution('Vagas fornecidas por Adzuna');
 

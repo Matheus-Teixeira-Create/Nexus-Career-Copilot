@@ -219,7 +219,104 @@ def test_timeout_nao_trava_e_nao_fabrica_resultados(db_session) -> None:
     )
     assert result.status is JobSearchStatus.ALL_PROVIDERS_FAILED
     assert result.items == ()
-    assert result.failures[0].code == "timeout_provedor"
+    assert result.failures[0].code == "falha_temporaria"
+
+
+def _status_error(status_code: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("GET", "https://api.adzuna.com/v1/api/jobs/br/search/1")
+    response = httpx.Response(status_code, request=request)
+    return httpx.HTTPStatusError("erro", request=request, response=response)
+
+
+def _make_failing_provider(status_code: int):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise _status_error(status_code)
+
+    return _make_provider(handler)
+
+
+@pytest.mark.parametrize(
+    "status_code, expected_code",
+    [
+        (401, "chave_invalida"),
+        (403, "chave_invalida"),
+        (429, "limite_atingido"),
+        (500, "falha_temporaria"),
+        (502, "falha_temporaria"),
+        (503, "falha_temporaria"),
+    ],
+)
+def test_status_http_mapeia_codigo_de_falha(db_session, status_code, expected_code) -> None:
+    provider, _ = _make_failing_provider(status_code)
+    result = asyncio.run(
+        JobSearchService((provider,)).search(
+            db_session, SearchCriteria(desired_title="X"), ProfessionalProfile()
+        )
+    )
+    assert result.status is JobSearchStatus.ALL_PROVIDERS_FAILED
+    assert result.items == ()
+    assert result.failures[0].code == expected_code
+
+
+def test_resposta_fora_do_formato_levanta_contract_error(db_session) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"not_results": []}, request=request)
+
+    provider, _ = _make_provider(handler)
+    result = asyncio.run(
+        JobSearchService((provider,)).search(
+            db_session, SearchCriteria(desired_title="X"), ProfessionalProfile()
+        )
+    )
+    assert result.status is JobSearchStatus.ALL_PROVIDERS_FAILED
+    assert result.items == ()
+    assert result.failures[0].code == "resposta_invalida"
+
+
+def test_sucesso_retorna_resultados_normalizados(db_session) -> None:
+    captured = _CapturedRequest()
+    payload = {
+        "results": [
+            {
+                "id": "ext-1",
+                "title": "Dev Python",
+                "company": "Empresa",
+                "location_display": "Campinas",
+                "description": "Vaga",
+                "redirect_url": "https://adzuna.com/br/job/ext-1",
+                "salary_min": "5000",
+                "salary_max": "8000",
+                "salary_currency": "BRL",
+                "created": "2026-01-10",
+            }
+        ],
+        "count": 1,
+    }
+    provider, _ = _make_provider(_handler_factory(captured, payload=payload))
+    criteria = SearchCriteria(desired_title="Dev Python", location="Campinas")
+    result = asyncio.run(
+        JobSearchService((provider,)).search(db_session, criteria, ProfessionalProfile())
+    )
+    assert result.status is JobSearchStatus.COMPLETED
+    assert len(result.items) == 1
+    assert captured.params["app_id"] == "app-id-teste"
+    assert captured.params["app_key"] == "app-key-teste"
+    assert captured.params["results_per_page"] == "20"
+
+
+def test_logs_nao_expõem_chave_nem_url_com_caplog(db_session, caplog) -> None:
+    captured = _CapturedRequest()
+    payload = {"results": [], "count": 0}
+    provider, _ = _make_provider(_handler_factory(captured, payload=payload))
+    asyncio.run(
+        JobSearchService((provider,)).search(
+            db_session, SearchCriteria(desired_title="X"), ProfessionalProfile()
+        )
+    )
+    texto = caplog.text
+    assert "app-id-teste" not in texto
+    assert "app-key-teste" not in texto
+    assert "adzuna.com" not in texto
 
 
 def test_limite_maximo_resultados_respeitado(db_session) -> None:
