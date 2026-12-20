@@ -247,6 +247,30 @@ def test_secret_values_are_not_in_settings_repr() -> None:
     assert "db-secret" not in repr(settings)
 
 
+def test_from_env_carrega_chaves_adzuna() -> None:
+    settings = Settings.from_env(
+        {
+            "APP_ENV": "development",
+            "ADZUNA_APP_ID": "meu-app-id",
+            "ADZUNA_APP_KEY": "meu-app-key",
+        }
+    )
+    assert settings.adzuna_app_id == "meu-app-id"
+    assert settings.adzuna_app_key == "meu-app-key"
+
+
+def test_from_env_adzuna_chaves_em_branco_sao_nao_definidas() -> None:
+    settings = Settings.from_env(
+        {
+            "APP_ENV": "development",
+            "ADZUNA_APP_ID": "  ",
+            "ADZUNA_APP_KEY": "   ",
+        }
+    )
+    assert settings.adzuna_app_id is None
+    assert settings.adzuna_app_key is None
+
+
 def test_database_url_is_validated_without_echoing_credentials() -> None:
     with pytest.raises(SettingsError, match="URL de banco v\u00e1lida"):
         create_app(Settings(app_env="development", database_url="not-a-url"))

@@ -2,10 +2,10 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplicationDetailPage, DashboardPage, DraftsPage, JobsPage, ProfilePage } from './pages';
+import { ApplicationDetailPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, ProfilePage } from './pages';
 import { AnimatedNumber } from './ui';
-import type { Profile } from './domain';
-import { endpoints } from './api';
+import type { Criteria, Profile } from './domain';
+import { endpoints, ApiError } from './api';
 
 vi.mock('./auth', () => ({ useAuth: () => ({ loginTransition: null }) }));
 
@@ -151,6 +151,144 @@ describe('perfil', () => {
     expect(await screen.findByText('Enviar link de confirmação para o meu e-mail')).toBeTruthy();
   });
 });
+
+describe('perfil - salvamento', () => {
+  it('mostra "Salvo com sucesso" com aria-live ao salvar perfil', async () => {
+    const savedProfile = { ...emptyProfile, name: 'Ana Silva Atualizada' };
+    endpoints.profile = async () => emptyProfile;
+    endpoints.saveProfile = async () => savedProfile;
+    render(<MemoryRouter initialEntries={['/perfil']}><ProfilePage/></MemoryRouter>);
+    await screen.findByLabelText('Nome');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Salvar perfil' }));
+    await screen.findByText('Salvo com sucesso.');
+    expect(screen.getByRole('status').getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('mostra erro visível ao falhar ao salvar perfil', async () => {
+    endpoints.profile = async () => emptyProfile;
+    endpoints.saveProfile = async () => { throw new ApiError(500, 'Falha no servidor'); };
+    render(<MemoryRouter initialEntries={['/perfil']}><ProfilePage/></MemoryRouter>);
+    await screen.findByLabelText('Nome');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Salvar perfil' }));
+    await screen.findByRole('alert');
+    expect(screen.getByText('Falha no servidor')).toBeTruthy();
+  });
+});
+
+
+describe('critérios', () => {
+  const emptyCriteria: Criteria = {
+    professional_area: null, desired_title: null, work_mode: null,
+    location: null, seniority: null, salary_min: null, salary_max: null, skills: [],
+  };
+
+  it('carrega critérios existentes e mostra formulário preenchido', async () => {
+    const criterios = { ...emptyCriteria, desired_title: 'Dev Python', work_mode: 'remoto' };
+    endpoints.criteria = async () => criterios;
+    render(<MemoryRouter initialEntries={['/criterios']}><CriteriaPage/></MemoryRouter>);
+    expect(await screen.findByDisplayValue('Dev Python')).toBeTruthy();
+    const select = screen.getByLabelText('Modalidade') as HTMLSelectElement;
+    expect(select.value).toBe('remoto');
+  });
+
+  it('mostra "Salvo com sucesso" com aria-live ao salvar critérios', async () => {
+    const salvos = { ...emptyCriteria, desired_title: 'Dev Python' };
+    endpoints.criteria = async () => emptyCriteria;
+    endpoints.saveCriteria = async () => salvos;
+    render(<MemoryRouter initialEntries={['/criterios']}><CriteriaPage/></MemoryRouter>);
+    await screen.findByLabelText('Salário mínimo');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Salvar critérios' }));
+    await screen.findByText('Salvo com sucesso.');
+    expect(screen.getByRole('status').getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('mostra erro visível ao falhar ao salvar critérios', async () => {
+    endpoints.criteria = async () => emptyCriteria;
+    endpoints.saveCriteria = async () => { throw new ApiError(500, 'Falha no servidor'); };
+    render(<MemoryRouter initialEntries={['/criterios']}><CriteriaPage/></MemoryRouter>);
+    await screen.findByLabelText('Salário mínimo');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Salvar critérios' }));
+    await screen.findByRole('alert');
+    expect(screen.getByText('Falha no servidor')).toBeTruthy();
+  });
+});
+
+
+describe('busca - mensagens distintas por falha do provedor', () => {
+  const statusComProvedores = { profile_exists: true, criteria_exists: true, providers_enabled_count: 1, saved_vacancies_count: 0, drafts_count: 0, active_applications_count: 0, last_activity_at: null, missing_codes: [] };
+
+  it('mostra "nenhum provedor configurado" quando não há provedor', async () => {
+    endpoints.savedJobs = async () => [];
+    endpoints.status = async () => ({ ...statusComProvedores, providers_enabled_count: 0, missing_codes: ['no_providers_configured'] });
+    endpoints.search = async () => ({
+      result: 'blocked', reason_code: 'no_providers_configured',
+      search: { status: 'nenhum_provedor_configurado', message: 'Nenhuma fonte autorizada está configurada; nenhuma vaga foi simulada.', provider_ids: [], failures: [], items: [] },
+    });
+    render(<MemoryRouter initialEntries={['/vagas']}><JobsPage/></MemoryRouter>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Buscar vagas/ }));
+    await screen.findByText('Nexus em espera: nenhum provedor de vagas configurado. Nenhuma vaga foi simulada.');
+  });
+
+  it('mostra "provedor recusou a chave ou limite" quando falha é chave_invalida', async () => {
+    endpoints.savedJobs = async () => [];
+    endpoints.status = async () => statusComProvedores;
+    endpoints.search = async () => ({
+      result: 'failed', reason_code: 'providers_unavailable',
+      search: {
+        status: 'provedores_indisponiveis', message: 'Os provedores configurados estão indisponíveis.',
+        provider_ids: ['adzuna'],
+        failures: [{ provider_id: 'adzuna', code: 'chave_invalida' }],
+        items: [],
+      },
+    });
+    render(<MemoryRouter initialEntries={['/vagas']}><JobsPage/></MemoryRouter>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Buscar vagas/ }));
+    await screen.findByText(/provedor recusou a chave de acesso ou o limite de consultas foi atingido/);
+  });
+
+  it('mostra "provedor recusou a chave ou limite" quando falha é limite_atingido', async () => {
+    endpoints.savedJobs = async () => [];
+    endpoints.status = async () => statusComProvedores;
+    endpoints.search = async () => ({
+      result: 'failed', reason_code: 'providers_unavailable',
+      search: {
+        status: 'provedores_indisponiveis', message: 'Os provedores configurados estão indisponíveis.',
+        provider_ids: ['adzuna'],
+        failures: [{ provider_id: 'adzuna', code: 'limite_atingido' }],
+        items: [],
+      },
+    });
+    render(<MemoryRouter initialEntries={['/vagas']}><JobsPage/></MemoryRouter>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Buscar vagas/ }));
+    await screen.findByText(/provedor recusou a chave de acesso ou o limite de consultas foi atingido/);
+  });
+
+  it('mostra "falha temporária" quando provedor tem falha_temporaria', async () => {
+    endpoints.savedJobs = async () => [];
+    endpoints.status = async () => statusComProvedores;
+    endpoints.search = async () => ({
+      result: 'failed', reason_code: 'providers_unavailable',
+      search: {
+        status: 'provedores_indisponiveis', message: 'Os provedores configurados estão indisponíveis.',
+        provider_ids: ['adzuna'],
+        failures: [{ provider_id: 'adzuna', code: 'falha_temporaria' }],
+        items: [],
+      },
+    });
+    render(<MemoryRouter initialEntries={['/vagas']}><JobsPage/></MemoryRouter>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Buscar vagas/ }));
+    await screen.findByText(/Falha temporária ao consultar os provedores de vagas/);
+  });
+});
+
 
 describe('movimento reduzido', () => {
   it('desativa a animação do contador quando prefers-reduced-motion está ativo', async () => {

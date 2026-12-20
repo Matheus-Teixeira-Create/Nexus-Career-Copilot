@@ -354,9 +354,11 @@ kbd { padding: 3px 5px; color: var(--muted); background: rgba(120, 140, 125, .1)
 
 label { display: grid; gap: 7px; color: var(--text); font-size: .79rem; font-weight: 580; }
 
-input, textarea, select { width: 100%; min-height: 42px; padding: 10px 12px; color: var(--text); background: rgba(0, 0, 0, .15); border: 1px solid var(--line); border-radius: 8px; outline: none; }
+input, textarea, select { width: 100%; min-height: 42px; padding: 10px 12px; color: var(--text); background: var(--surface-solid); border: 1px solid var(--line); border-radius: 8px; outline: none; }
 
-:root[data-theme="light"] input, :root[data-theme="light"] textarea, :root[data-theme="light"] select { background: rgba(255,255,255,.78); }
+input::placeholder, textarea::placeholder { color: var(--subtle); opacity: 1; }
+
+:root[data-theme="light"] input, :root[data-theme="light"] textarea, :root[data-theme="light"] select { background: var(--surface-solid); color: var(--text); }
 
 input:focus, textarea:focus, select:focus { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
 
@@ -747,8 +749,8 @@ html[data-login-arrival="true"] .readiness { opacity: 1 !important; transform: n
 .country-selector__code { color: var(--muted); font-size: .74rem; font: 600 .74rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .country-selector__arrow { color: var(--subtle); font-size: .72rem; line-height: 1; margin-left: 2px; }
 
-.phone-input__number { flex: 1; min-width: 0; min-height: 42px; padding: 10px 12px; color: var(--text); background: rgba(0,0,0,.15); border: 1px solid var(--line); border-radius: 8px; outline: none; font: inherit; }
-:root[data-theme="light"] .phone-input__number { background: rgba(255,255,255,.78); }
+.phone-input__number { flex: 1; min-width: 0; min-height: 42px; padding: 10px 12px; color: var(--text); background: var(--surface-solid); border: 1px solid var(--line); border-radius: 8px; outline: none; font: inherit; }
+:root[data-theme="light"] .phone-input__number { background: var(--surface-solid); color: var(--text); }
 .phone-input__number:focus { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
 .phone-input__number:disabled { opacity: .55; cursor: not-allowed; }
 
