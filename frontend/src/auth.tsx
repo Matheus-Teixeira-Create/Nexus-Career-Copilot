@@ -7,6 +7,7 @@ import { parsePhoneNumber, type CountryCode } from 'libphonenumber-js';
 import { PhoneInput, DEFAULT_COUNTRY } from './components/PhoneInput';
 
 import { ApiError, endpoints, setUnauthorizedHandler } from './api';
+import { AtmosphericBackground } from './ui';
 
 import type { User } from './domain';
 
@@ -509,6 +510,8 @@ export function AuthPage() {
   }
 
   return <main className="auth-screen">
+
+    <AtmosphericBackground />
 
     <div className="auth-art" ref={authArtRef}>
 

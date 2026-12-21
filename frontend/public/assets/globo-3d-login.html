@@ -70,13 +70,13 @@ var ORB=[[1.26,0.5,0.85],[1.4,-0.65,0.3],[1.18,1.1,-0.55]];
 /* Estado e tela */
 var W=0,H=0,dpr=1,cx=0,cy=0,Rr=0,zoom=1,lon0=-68,tilt=0.38,drag=false,lx=0,ly=0,vx=0,vy=0,pts={},pd=0;
 var oc=document.createElement('canvas'),octx=oc.getContext('2d'),img=null,u32=null;
-function size(){dpr=Math.min(devicePixelRatio||1,2);while(innerWidth*innerHeight*dpr*dpr>3.2e6&&dpr>1)dpr=Math.max(1,dpr-0.25);W=Math.round(innerWidth*dpr);H=Math.round(innerHeight*dpr);cv.width=W;cv.height=H;oc.width=W;oc.height=H;img=octx.createImageData(W,H);u32=new Uint32Array(img.data.buffer);cx=W/2;cy=H*0.5;}
+function size(){if(!innerWidth||!innerHeight)return;dpr=Math.min(devicePixelRatio||1,2);while(innerWidth*innerHeight*dpr*dpr>3.2e6&&dpr>1)dpr=Math.max(1,dpr-0.25);W=Math.round(innerWidth*dpr);H=Math.round(innerHeight*dpr);if(W<2||H<2)return;cv.width=W;cv.height=H;oc.width=W;oc.height=H;img=octx.createImageData(W,H);u32=new Uint32Array(img.data.buffer);cx=W/2;cy=H*0.5;}
 addEventListener('resize',size);size();
 var ca,sa,ct,st;
 function rot(x,y,z,o){var x1=x*ca+z*sa,z1=-x*sa+z*ca,y2=y*ct-z1*st,z2=y*st+z1*ct;o[0]=x1;o[1]=y2;o[2]=z2;}
 var tmp=[0,0,0],LX=-0.45,LY=0.55,LZ=0.7,LN=Math.hypot(LX,LY,LZ);LX/=LN;LY/=LN;LZ/=LN;
 function rgb(e,b){var lr,lg,lb;if(e<0.35){var k=e/0.35;lr=30+60*k;lg=215+25*k;lb=140+30*k;}else{var k2=Math.min(1,(e-0.35)/0.55);lr=90+150*k2;lg=240+15*k2;lb=170+75*k2;}return [lr*b,lg*b,lb*b];}
-function drawDots(){u32.fill(0);var sz=Math.max(2,Math.round(Rr/150));
+function drawDots(){if(!img||!u32)return;u32.fill(0);var sz=Math.max(2,Math.round(Rr/150));
  for(var i=0;i<NP;i++){rot(UX[i],UY[i],UZ[i],tmp);var z=tmp[2];if(z<0.03)continue;
   var nl=tmp[0]*LX+tmp[1]*LY+z*LZ,b=(0.32+0.85*Math.max(0,nl))*J[i]*Math.min(1,Math.pow(z*2.4,0.7));
   var k=1+0.022*E[i],sx=(cx+Rr*tmp[0]*k)|0,sy=(cy-Rr*tmp[1]*k)|0;if(sx<0||sy<0||sx+sz>=W||sy+sz>=H)continue;
