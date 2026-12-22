@@ -143,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
 
   const navigateRef = useRef(navigate);
+  const hasFetchedUser = useRef(false);
 
   navigateRef.current = navigate;
 
@@ -162,15 +163,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    endpoints.user().then(setUser).catch((error: unknown) => {
+    if (!hasFetchedUser.current) {
+      hasFetchedUser.current = true;
+      endpoints.user().then(setUser).catch((error: unknown) => {
 
       if (!(error instanceof ApiError && error.status === 401)) setUser(null);
 
     }).finally(() => setReady(true));
+    }
 
     return () => setUnauthorizedHandler(undefined);
 
-  }, []);
+  }, [location.pathname]);
 
 
 
@@ -297,6 +301,25 @@ export function AuthPage() {
     }
   }
 
+  const confirmToken = useCallback(async (token: string) => {
+    setBusy(true);
+    try {
+      const result = await endpoints.verifyEmail(token);
+      if (result.status === 'verified') {
+        setConfirmStatus('verified');
+        setConfirmMessage('E-mail verificado com sucesso!');
+        window.setTimeout(() => navigate('/login', { replace: true }), 1500);
+      } else {
+        setConfirmStatus(result.status as ConfirmStatus);
+        setConfirmMessage(result.message || 'Não foi possível confirmar o e-mail.');
+      }
+    } catch (cause) {
+      setConfirmStatus('invalid');
+      setConfirmMessage(cause instanceof ApiError ? cause.message : 'Link de confirmação inválido.');
+    } finally {
+      setBusy(false);
+    }
+  }, [navigate]);
   useEffect(() => {
     if (location.pathname === '/esqueci-minha-senha') {
       setMode('forgot');
@@ -324,7 +347,8 @@ export function AuthPage() {
       return;
     }
     setMode('login');
-  }, [location.pathname]);
+  }, [location.pathname, location.search, confirmToken]);
+
 
   useEffect(() => {
     if (location.pathname !== '/nova-senha') return;
@@ -356,27 +380,7 @@ export function AuthPage() {
       url.searchParams.delete('erro');
       window.history.replaceState({}, '', url.toString());
     }
-  }, []);
-
-  const confirmToken = async (token: string) => {
-    setBusy(true);
-    try {
-      const result = await endpoints.verifyEmail(token);
-      if (result.status === 'verified') {
-        setConfirmStatus('verified');
-        setConfirmMessage('E-mail verificado com sucesso!');
-        window.setTimeout(() => navigate('/login', { replace: true }), 1500);
-      } else {
-        setConfirmStatus(result.status as ConfirmStatus);
-        setConfirmMessage(result.message || 'Não foi possível confirmar o e-mail.');
-      }
-    } catch (cause) {
-      setConfirmStatus('invalid');
-      setConfirmMessage(cause instanceof ApiError ? cause.message : 'Link de confirmação inválido.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  }, [location.search]);
 
   function statusRedefinir(statusRemoto: string): RedefinirStatus {
     if (statusRemoto === 'verified') return 'valido';
@@ -747,7 +751,7 @@ export function AuthPage() {
             country={country}
             onCountryChange={setCountry}
             error={phoneValidationError}
-            onValidationChange={(isValid, _e164) => {
+            onValidationChange={(isValid) => {
               // Telefone preenchido mas inválido → exibe erro e bloqueia o envio.
               // Telefone vazio ou válido → sem erro de validação de telefone.
               if (phone !== '' && !isValid) {

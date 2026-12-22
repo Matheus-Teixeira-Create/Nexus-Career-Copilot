@@ -33,9 +33,9 @@ jobs:
         run: |
           python -m pytest
 
-      - name: Verificar lint (se disponível)
+      - name: Verificar lint (obrigatório)
         run: |
-          python -m flake8 app/ tests/ --max-line-length=100 --extend-ignore=E203,W503 || true
+          python -m flake8 app/ tests/ --max-line-length=100 --extend-ignore=E203,W503
 
   frontend:
     name: Frontend - Build, Lint e Testes
@@ -61,7 +61,7 @@ jobs:
         run: |
           npm run build
 
-      - name: Executar lint do frontend (se disponível)
+      - name: Executar lint do frontend (obrigatório)
         working-directory: frontend
         run: |
-          npx eslint src --ext .ts,.tsx --max-warnings 0 || true
+          npx eslint src --ext .ts,.tsx --max-warnings 0
