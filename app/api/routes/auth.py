@@ -27,11 +27,10 @@ from app.schemas.auth import (
     ResendVerificationRequest,
     VerifyEmailResponse,
     ForgotPasswordRequest,
-    ValidateResetTokenRequest,
     ValidateResetTokenResponse,
 )
 from app.security.phone import mask_phone
-from app.repositories.social_identity_repository import SocialIdentityRepository
+from app.security.oauth_state import encode_cookie
 from app.services.authentication_service import (
     PHONE_CONSENT_VERSION,
     AuthenticatedPrincipal,
@@ -39,13 +38,9 @@ from app.services.authentication_service import (
     AuthenticationService,
     CsrfValidationError,
     EmailNotVerifiedError,
-    EmailVerificationResult,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
-    OAuthCallbackResult,
     OAuthProviderError,
-    PasswordResetResult,
-    PasswordResetTokenStatus,
 )
 from app.services.email_delivery import create_email_delivery
 from config.settings import Settings, SettingsError
@@ -482,7 +477,9 @@ def oauth_unlink(
     service: AuthenticationService = Depends(get_authentication_service),
 ) -> Response:
     if not service.oauth_unlink(principal, provider):
-        raise HTTPException(status_code=403, detail="Não é possível desvincular o único meio de entrada da conta.")
+        raise HTTPException(
+            status_code=403,
+            detail="Não é possível desvincular o único meio de entrada da conta.")
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.headers["Cache-Control"] = "no-store"
     return response

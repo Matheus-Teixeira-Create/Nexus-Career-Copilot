@@ -1,13 +1,12 @@
 """Consultas e gravações de vínculos de identidade social."""
 
-from datetime import datetime
 from typing import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import SocialIdentityORM, UserORM
+from app.db.models import SocialIdentityORM
 
 
 class SocialIdentityRepository:

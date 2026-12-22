@@ -80,7 +80,14 @@ class JobVacancyRepository:
             original = getattr(error, "orig", None)
             message = str(original or "").casefold()
             sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
-            constraint = str(getattr(getattr(original, "diag", None), "constraint_name", "")).casefold()
+            constraint = str(
+                getattr(
+                    getattr(
+                        original,
+                        "diag",
+                        None),
+                    "constraint_name",
+                    "")).casefold()
             is_restricted_reference = (
                 "foreign key constraint failed" in message
                 or (sqlstate == "23503" and any(name in constraint for name in ("application_drafts", "applications")))

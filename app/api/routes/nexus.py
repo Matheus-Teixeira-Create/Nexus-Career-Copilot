@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -39,7 +39,8 @@ def get_nexus_status(
     session: Session = Depends(get_db_session),
 ) -> NexusStatusResponse:
     providers = tuple(request.app.state.job_search_providers)
-    search_providers_count = sum(1 for provider in providers if provider.capabilities.supports_search)
+    search_providers_count = sum(
+        1 for provider in providers if provider.capabilities.supports_search)
     readiness = NexusService().readiness(session, principal.user.id, search_providers_count)
     return NexusStatusResponse(
         profile_exists=readiness.profile_exists,

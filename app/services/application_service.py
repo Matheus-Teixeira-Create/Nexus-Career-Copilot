@@ -72,7 +72,8 @@ class ApplicationService:
         today: date | None = None,
     ) -> Application:
         if application.version != expected_version:
-            raise ApplicationConflictError("A candidatura foi alterada. Recarregue antes de tentar novamente.")
+            raise ApplicationConflictError(
+                "A candidatura foi alterada. Recarregue antes de tentar novamente.")
         try:
             target = ApplicationStatus(status)
         except (ValueError, TypeError):
@@ -87,7 +88,8 @@ class ApplicationService:
             if applied_at > (today or datetime.now(timezone.utc).date()):
                 raise ApplicationValidationError("A data de envio não pode estar no futuro.")
         elif applied_at is not None:
-            raise ApplicationValidationError("A data de envio só pode ser informada ao marcar como enviada.")
+            raise ApplicationValidationError(
+                "A data de envio só pode ser informada ao marcar como enviada.")
 
         now = datetime.now(timezone.utc)
         event = ApplicationHistoryEvent(
@@ -111,11 +113,17 @@ class ApplicationService:
         expected_version: int,
     ) -> Application:
         if application.version != expected_version:
-            raise ApplicationConflictError("A candidatura foi alterada. Recarregue antes de tentar novamente.")
+            raise ApplicationConflictError(
+                "A candidatura foi alterada. Recarregue antes de tentar novamente.")
         allowed = {"notes", "outcome", "platform"}
         if not changes or not set(changes).issubset(allowed):
             raise ApplicationValidationError("Campos de edição inválidos.")
-        changed = tuple(sorted(name for name, value in changes.items() if getattr(application, name) != value))
+        changed = tuple(
+            sorted(
+                name for name,
+                value in changes.items() if getattr(
+                    application,
+                    name) != value))
         if not changed:
             return application
         now = datetime.now(timezone.utc)

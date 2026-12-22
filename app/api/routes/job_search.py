@@ -101,7 +101,10 @@ def _search_response(result: JobSearchResult) -> JobSearchResponse:
         status=result.status.value,
         message=messages[result.status],
         provider_ids=result.provider_ids,
-        failures=[ProviderFailureResponse(provider_id=item.provider_id, code=item.code) for item in result.failures],
+        failures=[
+            ProviderFailureResponse(
+                provider_id=item.provider_id,
+                code=item.code) for item in result.failures],
         items=[
             JobSearchItemResponse(
                 vacancy_id=item.vacancy_id,

@@ -136,7 +136,8 @@ def create_app(
             rate_limit_store = InMemoryRateLimitStore()
 
     if app_settings.app_env.casefold() == "production":
-        if rate_limit_store is not None and not isinstance(rate_limit_store, SqlAlchemyRateLimitStore):
+        if rate_limit_store is not None and not isinstance(
+                rate_limit_store, SqlAlchemyRateLimitStore):
             raise SettingsError(
                 "Produção exige um armazenamento de rate limiting persistente no banco relacional."
             )

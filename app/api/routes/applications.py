@@ -54,7 +54,8 @@ def _not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Candidatura não encontrada.")
 
 
-def _conflict(message: str = "A candidatura entrou em conflito com uma alteração existente.") -> HTTPException:
+def _conflict(
+        message: str = "A candidatura entrou em conflito com uma alteração existente.") -> HTTPException:
     return HTTPException(status_code=409, detail=message)
 
 
@@ -81,7 +82,9 @@ def create_application(
         created = ApplicationRepository().create(session, application)
     except ApplicationValidationError:
         session.rollback()
-        raise HTTPException(status_code=422, detail="Os dados da candidatura são inválidos.") from None
+        raise HTTPException(
+            status_code=422,
+            detail="Os dados da candidatura são inválidos.") from None
     except IntegrityError:
         session.rollback()
         raise _conflict("Já existe uma candidatura ativa para esta vaga.") from None
@@ -147,10 +150,13 @@ def patch_application(
         raise _conflict(str(error)) from None
     except ApplicationValidationError:
         session.rollback()
-        raise HTTPException(status_code=422, detail="Os campos da candidatura são inválidos.") from None
+        raise HTTPException(
+            status_code=422,
+            detail="Os campos da candidatura são inválidos.") from None
     except StaleDataError:
         session.rollback()
-        raise _conflict("A candidatura foi alterada simultaneamente. Recarregue e tente novamente.") from None
+        raise _conflict(
+            "A candidatura foi alterada simultaneamente. Recarregue e tente novamente.") from None
     return _response(saved)
 
 
@@ -181,7 +187,8 @@ def _change_status(
         raise HTTPException(status_code=422, detail=str(error)) from None
     except StaleDataError:
         session.rollback()
-        raise _conflict("A candidatura foi alterada simultaneamente. Recarregue e tente novamente.") from None
+        raise _conflict(
+            "A candidatura foi alterada simultaneamente. Recarregue e tente novamente.") from None
     return _response(saved)
 
 

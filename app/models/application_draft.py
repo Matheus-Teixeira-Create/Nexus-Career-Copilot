@@ -37,13 +37,15 @@ class DraftItem:
             kind = DraftItemType(self.item_type)
         except (ValueError, TypeError):
             raise DraftValidationError("Tipo de item de rascunho inválido.") from None
-        if isinstance(self.position, bool) or not isinstance(self.position, int) or self.position < 0:
+        if isinstance(self.position, bool) or not isinstance(
+                self.position, int) or self.position < 0:
             raise DraftValidationError("position deve ser um inteiro não negativo.")
         if not isinstance(self.id, UUID):
             raise DraftValidationError("id do item deve ser UUID.")
         if not isinstance(self.user_edited, bool):
             raise DraftValidationError("user_edited deve ser booleano.")
-        if not isinstance(self.sources, (list, tuple)) or any(not isinstance(s, str) or not s for s in self.sources):
+        if not isinstance(self.sources, (list, tuple)) or any(
+                not isinstance(s, str) or not s for s in self.sources):
             raise DraftValidationError("sources deve conter caminhos de origem em texto.")
         object.__setattr__(self, "item_type", kind)
         object.__setattr__(self, "label", _text(self.label, "label"))
@@ -89,9 +91,11 @@ class ApplicationDraft:
             or self.version < 1
         ):
             raise DraftValidationError("id ou versão de rascunho inválidos.")
-        if not isinstance(self.items, (tuple, list)) or any(not isinstance(x, DraftItem) for x in self.items):
+        if not isinstance(self.items, (tuple, list)) or any(
+                not isinstance(x, DraftItem) for x in self.items):
             raise DraftValidationError("items deve conter itens de rascunho.")
-        if not isinstance(self.pending, (tuple, list)) or any(not isinstance(x, DraftPending) for x in self.pending):
+        if not isinstance(self.pending, (tuple, list)) or any(
+                not isinstance(x, DraftPending) for x in self.pending):
             raise DraftValidationError("pending deve conter pendências válidas.")
         if len({item.id for item in self.items}) != len(self.items):
             raise DraftValidationError("IDs dos itens não podem se repetir.")

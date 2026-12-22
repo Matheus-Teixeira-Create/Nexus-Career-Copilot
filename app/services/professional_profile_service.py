@@ -47,13 +47,14 @@ class ProfessionalProfileService:
                 values[field_name] = []
             else:
                 try:
-                    values[field_name] = current[:index] + current[index + 1 :]
+                    values[field_name] = current[:index] + current[index + 1:]
                 except TypeError:
                     raise ProfileValidationError("index deve ser um número inteiro.") from None
                 if index < 0 or index >= len(current):
                     raise ProfileValidationError("index está fora do intervalo.")
         elif index is not None:
-            raise ProfileValidationError("index só pode ser usado para campos com vários registros.")
+            raise ProfileValidationError(
+                "index só pode ser usado para campos com vários registros.")
         else:
             values[field_name] = None
         self._profile = ProfessionalProfile.from_dict(values)

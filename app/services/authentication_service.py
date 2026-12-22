@@ -10,7 +10,6 @@ import logging
 import secrets
 from uuid import UUID
 
-import httpx
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -24,7 +23,6 @@ from app.db.models import (
     EmailVerificationTokenORM,
     NexusActivityORM,
     PasswordResetTokenORM,
-    RefreshTokenORM,
     SavedJobORM,
     SearchCriteriaORM,
     SocialIdentityORM,
@@ -36,13 +34,12 @@ from app.repositories.account_delete_request_repository import (
 from app.repositories.auth_session_repository import AuthSessionRepository
 from app.repositories.social_identity_repository import SocialIdentityRepository
 from app.repositories.user_repository import UserRepository
-from app.security.oauth_client import OAuthClient, OAuthProviderError, ProviderUser
+from app.security.oauth_client import OAuthClient, OAuthProviderError
 from app.security.oauth_state import (
     OAuthSessionData,
     build_oauth_session_data,
     code_challenge_from_verifier,
     decode_cookie,
-    encode_cookie,
 )
 from app.security.password_policy import PasswordPolicyError, validate_password
 from app.security.passwords import PasswordManager, get_password_manager
@@ -248,7 +245,6 @@ class AuthenticationService:
             phone_consent_at = datetime.now(UTC)
 
         user: UserORM | None = None
-        is_new = False
         try:
             with _write_transaction(self.session):
                 existing = self.users.get_by_normalized_email(self.session, normalized_email)
@@ -265,7 +261,6 @@ class AuthenticationService:
                         phone_consent_at=phone_consent_at,
                         phone_consent_version=PHONE_CONSENT_VERSION if phone_consent else None,
                     )
-                    is_new = True
                 else:
                     user = existing
                     # Invalida tokens de confirmação anteriores para este usuário.

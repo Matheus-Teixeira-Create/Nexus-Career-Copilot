@@ -38,7 +38,8 @@ class AccessTokenManager:
         self._audience = settings.jwt_audience
         self._ttl = timedelta(minutes=settings.access_token_ttl_minutes)
 
-    def issue(self, user_id: UUID, session_id: UUID, now: datetime | None = None) -> IssuedAccessToken:
+    def issue(self, user_id: UUID, session_id: UUID,
+              now: datetime | None = None) -> IssuedAccessToken:
         issued_at = now or datetime.now(UTC)
         expires_at = issued_at + self._ttl
         token = jwt.encode(

@@ -58,7 +58,8 @@ class ApplicationHistoryEvent:
             object.__setattr__(self, "previous_status", ApplicationStatus(self.previous_status))
         if self.new_status is not None:
             object.__setattr__(self, "new_status", ApplicationStatus(self.new_status))
-        if any(field not in {"notes", "outcome", "platform", "applied_at"} for field in self.changed_fields):
+        if any(field not in {"notes", "outcome", "platform", "applied_at"}
+               for field in self.changed_fields):
             raise ApplicationValidationError("Campo registrado no histórico é inválido.")
 
 
@@ -84,7 +85,8 @@ class Application:
     def __post_init__(self) -> None:
         if not isinstance(self.user_id, UUID) or not isinstance(self.vacancy_id, UUID):
             raise ApplicationValidationError("IDs de usuário e vaga devem ser UUID.")
-        if not isinstance(self.id, UUID) or (self.draft_id is not None and not isinstance(self.draft_id, UUID)):
+        if not isinstance(self.id, UUID) or (
+                self.draft_id is not None and not isinstance(self.draft_id, UUID)):
             raise ApplicationValidationError("IDs da candidatura ou do rascunho são inválidos.")
         try:
             object.__setattr__(self, "status", ApplicationStatus(self.status))
@@ -95,11 +97,18 @@ class Application:
         if not isinstance(self.vacancy_title, str) or not self.vacancy_title.strip():
             raise ApplicationValidationError("O título da vaga é obrigatório.")
         object.__setattr__(self, "vacancy_title", self.vacancy_title.strip())
-        object.__setattr__(self, "company_name", _optional_text(self.company_name, "company_name", 200))
+        object.__setattr__(
+            self,
+            "company_name",
+            _optional_text(
+                self.company_name,
+                "company_name",
+                200))
         object.__setattr__(self, "platform", _optional_text(self.platform, "platform", 100))
         object.__setattr__(self, "notes", _optional_text(self.notes, "notes", 10000))
         object.__setattr__(self, "outcome", _optional_text(self.outcome, "outcome", 2000))
-        if self.applied_at is not None and (not isinstance(self.applied_at, date) or isinstance(self.applied_at, datetime)):
+        if self.applied_at is not None and (not isinstance(
+                self.applied_at, date) or isinstance(self.applied_at, datetime)):
             raise ApplicationValidationError("applied_at deve conter somente uma data.")
         for name in ("created_at", "updated_at"):
             value = getattr(self, name)

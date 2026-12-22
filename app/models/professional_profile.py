@@ -161,7 +161,9 @@ class CourseCertification:
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", _text(self.name, "name", True))
         object.__setattr__(self, "issuer", _text(self.issuer, "issuer"))
-        issued, expires = _date(self.issue_date, "issue_date"), _date(self.expiration_date, "expiration_date")
+        issued, expires = _date(
+            self.issue_date, "issue_date"), _date(
+            self.expiration_date, "expiration_date")
         _date_order(issued, expires, "certification")
         object.__setattr__(self, "issue_date", issued)
         object.__setattr__(self, "expiration_date", expires)
@@ -260,9 +262,17 @@ def _deduplicate_entries(entries: tuple[Any, ...], field: str) -> tuple[Any, ...
         elif isinstance(entry, ProfessionalLink):
             key = entry.url.casefold()
         elif isinstance(entry, Education):
-            key = (type(entry), entry.institution.casefold(), (entry.degree or "").casefold(), (entry.field_of_study or "").casefold())
+            key = (
+                type(entry),
+                entry.institution.casefold(),
+                (entry.degree or "").casefold(),
+                (entry.field_of_study or "").casefold())
         elif isinstance(entry, Experience):
-            key = (type(entry), entry.organization.casefold(), entry.role.casefold(), entry.start_date)
+            key = (
+                type(entry),
+                entry.organization.casefold(),
+                entry.role.casefold(),
+                entry.start_date)
         elif isinstance(entry, Project):
             key = (type(entry), entry.name.casefold())
         elif isinstance(entry, CourseCertification):

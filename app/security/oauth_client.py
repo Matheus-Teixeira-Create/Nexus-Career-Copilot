@@ -219,4 +219,3 @@ class OAuthClient:
 
     def _fetch_userinfo_email(self, provider: ProviderConfig, id_token: str) -> str | None:
         return None
-

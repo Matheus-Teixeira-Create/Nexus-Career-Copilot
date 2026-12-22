@@ -101,11 +101,13 @@ class CompatibilityService:
         if isinstance(reference_date, datetime) or not isinstance(reference_date, date):
             raise CompatibilityValidationError("as_of deve ser uma data.")
 
-        assessments = tuple(self._assess(profile, requirement, reference_date) for requirement in vacancy.requirements)
+        assessments = tuple(self._assess(profile, requirement, reference_date)
+                            for requirement in vacancy.requirements)
         evaluable = [item for item in assessments if item.is_evaluable]
         total_weight = sum((self._weight(item.requirement) for item in evaluable), Decimal(0))
         achieved_weight = sum(
-            (self._weight(item.requirement) for item in evaluable if item.status is AssessmentStatus.MET),
+            (self._weight(item.requirement)
+             for item in evaluable if item.status is AssessmentStatus.MET),
             Decimal(0),
         )
         score = float(achieved_weight / total_weight * 100) if total_weight else 0.0
@@ -140,10 +142,12 @@ class CompatibilityService:
         skills = (*profile.technical_skills, *profile.behavioral_skills, *profile.technologies)
         if not skills:
             return self._unknown(requirement, "O perfil não informa competências ou tecnologias.")
-        match = next((skill for skill in skills if _normalize(skill) == _normalize(requirement.description)), None)
+        match = next((skill for skill in skills if _normalize(skill)
+                     == _normalize(requirement.description)), None)
         if match:
             return self._met(requirement, "Competência declarada no perfil.", (match,))
-        return self._unknown(requirement, "O perfil não informa se possui esta competência específica.")
+        return self._unknown(
+            requirement, "O perfil não informa se possui esta competência específica.")
 
     def _assess_experience(
         self, profile: ProfessionalProfile, requirement: JobRequirement, as_of: date
@@ -157,17 +161,21 @@ class CompatibilityService:
             if needle in _normalize(f"{item.role} {item.description or ''}")
         )
         if not matches:
-            return self._unknown(requirement, "O perfil não informa experiência correspondente a este requisito.")
+            return self._unknown(
+                requirement, "O perfil não informa experiência correspondente a este requisito.")
         evidence = tuple(f"{item.role} — {item.organization}" for item in matches)
         if requirement.minimum_years is None:
-            return self._met(requirement, "Experiência correspondente encontrada no perfil.", evidence)
+            return self._met(
+                requirement, "Experiência correspondente encontrada no perfil.", evidence)
         if any(item.start_date is None for item in matches):
-            return self._unknown(requirement, "As datas das experiências correspondentes estão incompletas.", evidence)
+            return self._unknown(
+                requirement, "As datas das experiências correspondentes estão incompletas.", evidence)
         intervals: list[tuple[date, date]] = []
         for item in matches:
             end = as_of if item.is_current else item.end_date
             if end is None:
-                return self._unknown(requirement, "O período de uma experiência correspondente não está informado.", evidence)
+                return self._unknown(
+                    requirement, "O período de uma experiência correspondente não está informado.", evidence)
             assert item.start_date is not None
             intervals.append((item.start_date, min(end, as_of)))
         days = _merged_duration_days(intervals)
@@ -195,7 +203,8 @@ class CompatibilityService:
             if item.degree or item.field_of_study
         )
         if not entries:
-            return self._unknown(requirement, "O perfil não informa curso ou área de estudo da formação.")
+            return self._unknown(
+                requirement, "O perfil não informa curso ou área de estudo da formação.")
         needle = _normalize(requirement.description)
         matches = tuple(
             item
@@ -208,7 +217,8 @@ class CompatibilityService:
                 for item in matches
             )
             return self._met(requirement, "Formação correspondente declarada no perfil.", evidence)
-        return self._unknown(requirement, "O perfil não informa formação correspondente a este requisito.")
+        return self._unknown(
+            requirement, "O perfil não informa formação correspondente a este requisito.")
 
     def _assess_language(
         self, profile: ProfessionalProfile, requirement: JobRequirement
@@ -216,15 +226,18 @@ class CompatibilityService:
         if not profile.languages:
             return self._unknown(requirement, "O perfil não informa idiomas.")
         language = next(
-            (item for item in profile.languages if _normalize(item.name) == _normalize(requirement.description)),
+            (item for item in profile.languages if _normalize(
+                item.name) == _normalize(requirement.description)),
             None,
         )
         if language is None:
-            return self._unknown(requirement, "O perfil não informa se possui este idioma específico.")
+            return self._unknown(
+                requirement, "O perfil não informa se possui este idioma específico.")
         evidence = (f"{language.name}: {language.proficiency.value}",)
         minimum = requirement.minimum_proficiency
         if minimum is None or _PROFICIENCY_ORDER[language.proficiency] >= _PROFICIENCY_ORDER[minimum]:
-            return self._met(requirement, "Idioma e proficiência atendem ao requisito declarado.", evidence)
+            return self._met(
+                requirement, "Idioma e proficiência atendem ao requisito declarado.", evidence)
         return self._not_met(
             requirement,
             f"A proficiência informada é {language.proficiency.value}; o mínimo exigido é {minimum.value}.",
@@ -247,7 +260,8 @@ class CompatibilityService:
     def _unknown(
         requirement: JobRequirement, explanation: str, evidence: tuple[str, ...] = ()
     ) -> RequirementAssessment:
-        return RequirementAssessment(requirement, AssessmentStatus.NOT_EVALUABLE, explanation, evidence)
+        return RequirementAssessment(
+            requirement, AssessmentStatus.NOT_EVALUABLE, explanation, evidence)
 
 
 def _normalize(value: str) -> str:

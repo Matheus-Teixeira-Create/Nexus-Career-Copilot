@@ -273,7 +273,8 @@ class JobSearchService:
                 for item in vacancy.requirements
                 if item.category.value == "competencia"
             }
-            if requirement_names and not any(normalize(skill) in requirement_names for skill in criteria.skills):
+            if requirement_names and not any(
+                    normalize(skill) in requirement_names for skill in criteria.skills):
                 return False
         return True
 
