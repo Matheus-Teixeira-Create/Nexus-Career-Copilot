@@ -246,7 +246,8 @@ def test_existing_repository_data_remains_available_to_its_owner(personal_data_c
     assert client.get("/me/search-criteria").json()["desired_title"] == "Critério legado"
 
 
-def test_concurrent_write_conflict_returns_generic_http_409(personal_data_client, monkeypatch) -> None:
+def test_concurrent_write_conflict_returns_generic_http_409(
+        personal_data_client, monkeypatch) -> None:
     client, factory = personal_data_client
     _register(client, "ana@example.com")
     credentials = _login(client, "ana@example.com", factory)

@@ -132,7 +132,10 @@ def test_saved_jobs_are_private_idempotent_and_removable(saved_jobs_client) -> N
 
     # Um user_id forjado na query não muda a identidade nem a lista retornada.
     _set_user(client, ana)
-    ana_list = client.get("/me/saved-jobs", params={"user_id": "00000000-0000-0000-0000-000000000000"})
+    ana_list = client.get(
+        "/me/saved-jobs",
+        params={
+            "user_id": "00000000-0000-0000-0000-000000000000"})
     assert [item["vacancy_id"] for item in ana_list.json()] == [str(first_vacancy)]
     forged_owner = _save_job(
         client,
@@ -160,7 +163,9 @@ def test_saved_jobs_are_private_idempotent_and_removable(saved_jobs_client) -> N
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(SavedJobORM)) == 2
         assert session.scalar(
-            select(SavedJobORM).where(SavedJobORM.user_id == UUID(client.get("/auth/me").json()["id"]))
+            select(SavedJobORM).where(
+                SavedJobORM.user_id == UUID(
+                    client.get("/auth/me").json()["id"]))
         ) is None
 
 
@@ -248,7 +253,11 @@ def test_unknown_or_malformed_vacancy_id_is_rejected(saved_jobs_client) -> None:
         client, UUID("00000000-0000-0000-0000-000000000000"), credentials
     )
     assert missing.status_code == 404
-    malformed = client.put("/me/saved-jobs", json={"vacancy_id": "nao-e-uuid"}, headers=_csrf(credentials))
+    malformed = client.put(
+        "/me/saved-jobs",
+        json={
+            "vacancy_id": "nao-e-uuid"},
+        headers=_csrf(credentials))
     assert malformed.status_code == 422
 
 

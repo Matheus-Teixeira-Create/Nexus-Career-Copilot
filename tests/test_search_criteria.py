@@ -61,7 +61,10 @@ def test_model_rejects_invalid_data(values: dict[str, object]) -> None:
 
 
 def test_service_updates_only_provided_fields_and_can_clear_one() -> None:
-    service = SearchCriteriaService(SearchCriteria(professional_area="Tecnologia", location="Campinas"))
+    service = SearchCriteriaService(
+        SearchCriteria(
+            professional_area="Tecnologia",
+            location="Campinas"))
 
     updated = service.update(desired_title="Desenvolvedor Python", location=None)
 

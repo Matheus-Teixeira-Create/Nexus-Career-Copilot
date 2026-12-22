@@ -12,8 +12,7 @@ from app.db.models import NexusActivityORM, ApplicationDraftORM, JobVacancyORM, 
 from app.db.session import create_session_factory
 from app.main import create_app
 from app.models.nexus_activity import NexusActivity
-from app.models.application import ApplicationStatus
-from app.models.application_draft import ApplicationDraft, DraftItem
+from app.models.application_draft import ApplicationDraft
 from app.models.job_vacancy import JobVacancy
 from app.models.professional_profile import ProfessionalProfile
 from app.models.search_criteria import SearchCriteria
@@ -63,7 +62,11 @@ def _login(client: TestClient, email: str, factory) -> dict[str, str]:
         if user is not None:
             user.email_verified = True
             session.commit()
-    assert client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
+    assert client.post(
+        "/auth/login",
+        json={
+            "email": email,
+            "password": password}).status_code == 200
     return {key: client.cookies.get(key) for key in ("access_token", "refresh_token", "csrf_token")}
 
 
@@ -148,13 +151,18 @@ def test_status_counts_only_authenticated_users_resources(nexus_client) -> None:
     assert other_status["active_applications_count"] == 0
 
 
-def test_search_requires_auth_csrf_strict_body_and_never_fabricates_results(nexus_client, caplog) -> None:
+def test_search_requires_auth_csrf_strict_body_and_never_fabricates_results(
+        nexus_client, caplog) -> None:
     client, factory = nexus_client
     _vacancy(factory, "Não deve ser inventada nem retornada sem provedor")
     credentials = _login(client, "search-nexus@example.com", factory)
     _use(client, credentials)
     assert client.post("/me/nexus/search", json={}).status_code == 403
-    assert client.post("/me/nexus/search", json={}, headers={"X-CSRF-Token": "invalido"}).status_code == 403
+    assert client.post(
+        "/me/nexus/search",
+        json={},
+        headers={
+            "X-CSRF-Token": "invalido"}).status_code == 403
     assert client.post(
         "/me/nexus/search", json={"user_id": str(uuid4())}, headers=_csrf(credentials)
     ).status_code == 422
@@ -205,7 +213,10 @@ def test_compatibility_is_read_only_and_uses_only_current_users_profile(nexus_cl
     _use(client, alice)
     missing = client.get(f"/me/nexus/vacancies/{vacancy_id}/compatibility")
     assert missing.status_code == 200
-    assert missing.json() == {"result": "blocked", "reason_code": "profile_missing", "compatibility": None}
+    assert missing.json() == {
+        "result": "blocked",
+        "reason_code": "profile_missing",
+        "compatibility": None}
     assert client.get(f"/me/nexus/vacancies/{uuid4()}/compatibility").status_code == 404
     assert client.get(
         f"/me/nexus/vacancies/{vacancy_id}/compatibility", params={"user_id": str(alice_id)}
@@ -222,7 +233,8 @@ def test_compatibility_is_read_only_and_uses_only_current_users_profile(nexus_cl
 
     bob = _login(client, "compat-b@example.com", factory)
     _use(client, bob)
-    assert client.get(f"/me/nexus/vacancies/{vacancy_id}/compatibility").json()["reason_code"] == "profile_missing"
+    assert client.get(
+        f"/me/nexus/vacancies/{vacancy_id}/compatibility").json()["reason_code"] == "profile_missing"
 
 
 def test_draft_action_reuses_existing_service_and_activity_is_private(nexus_client, caplog) -> None:
@@ -251,7 +263,8 @@ def test_draft_action_reuses_existing_service_and_activity_is_private(nexus_clie
     assert "DADO_PESSOAL_NAO_LOGAR" in str(body["draft"])
     assert "DADO_PESSOAL_NAO_LOGAR" not in caplog.text
     with factory() as session:
-        activity = session.scalar(select(NexusActivityORM).where(NexusActivityORM.activity_type == "draft_prepared"))
+        activity = session.scalar(select(NexusActivityORM).where(
+            NexusActivityORM.activity_type == "draft_prepared"))
         assert activity is not None
         assert activity.draft_id == UUID(body["draft"]["id"])
         assert not hasattr(activity, "content")
@@ -305,8 +318,13 @@ def test_activity_filters_pagination_and_user_id_rejection(nexus_client) -> None
     assert activities.status_code == 200
     assert len(activities.json()["items"]) == 2
     assert activities.json()["limit"] == 2
-    assert activities.json()["items"][0]["occurred_at"] >= activities.json()["items"][1]["occurred_at"]
-    filtered = client.get("/me/nexus/activities", params={"activity_type": "job_search", "result": "blocked"})
+    assert activities.json()["items"][0]["occurred_at"] >= activities.json()[
+        "items"][1]["occurred_at"]
+    filtered = client.get(
+        "/me/nexus/activities",
+        params={
+            "activity_type": "job_search",
+            "result": "blocked"})
     assert len(filtered.json()["items"]) == 3
     assert client.get("/me/nexus/activities", params={"limit": 101}).status_code == 422
     assert client.get("/me/nexus/activities", params={"user_id": str(uuid4())}).status_code == 422
@@ -336,7 +354,9 @@ def test_activity_foreign_keys_set_null_and_user_cascade(database_engine) -> Non
         ApplicationDraftRepository().delete(session, user_id, draft.id)
         session.commit()
         refreshed = session.scalar(
-            select(NexusActivityORM).where(NexusActivityORM.id == activity.id).execution_options(populate_existing=True)
+            select(NexusActivityORM).where(
+                NexusActivityORM.id == activity.id).execution_options(
+                populate_existing=True)
         )
         assert refreshed.vacancy_id is None
         assert refreshed.draft_id is None

@@ -54,17 +54,20 @@ def test_rename_activity_table_preserves_rows_on_upgrade_and_downgrade(nexus_mig
     connection.commit()
 
     command.downgrade(config, "b75c4d8e1a20")
-    assert connection.execute(text("SELECT COUNT(*) FROM agent_activities WHERE id=:id"), {"id": activity_id}).scalar_one() == 1
+    assert connection.execute(
+        text("SELECT COUNT(*) FROM agent_activities WHERE id=:id"), {"id": activity_id}).scalar_one() == 1
     assert "ix_agent_activities_user_occurred" in {
         index["name"] for index in inspect(connection).get_indexes("agent_activities")
     }
 
     command.upgrade(config, "head")
-    assert connection.execute(text("SELECT COUNT(*) FROM nexus_activities WHERE id=:id"), {"id": activity_id}).scalar_one() == 1
+    assert connection.execute(
+        text("SELECT COUNT(*) FROM nexus_activities WHERE id=:id"), {"id": activity_id}).scalar_one() == 1
     assert "ix_nexus_activities_user_occurred" in {
         index["name"] for index in inspect(connection).get_indexes("nexus_activities")
     }
-    constraint_names = {item["name"] for item in inspect(connection).get_check_constraints("nexus_activities")}
+    constraint_names = {item["name"] for item in inspect(
+        connection).get_check_constraints("nexus_activities")}
     assert constraint_names == {
         "ck_nexus_activity_items_count_nonnegative",
         "ck_nexus_activity_type",

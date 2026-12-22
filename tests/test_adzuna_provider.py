@@ -10,7 +10,7 @@ import pytest
 from app.models.professional_profile import ProfessionalProfile
 from app.models.search_criteria import SearchCriteria
 from app.providers.adzuna import AdzunaProvider
-from app.providers.job_search import JobProviderContractError, JobProviderUnavailable
+from app.providers.job_search import JobProviderContractError
 from app.repositories.job_vacancy_repository import JobVacancyRepository
 from app.services.job_search_service import JobSearchService, JobSearchStatus
 
@@ -331,7 +331,10 @@ def test_limite_maximo_resultados_respeitado(db_session) -> None:
         }
         for index in range(25)
     ]
-    provider, _ = _make_provider(_handler_factory(captured, payload={"results": resultados, "count": 25}))
+    provider, _ = _make_provider(
+        _handler_factory(
+            captured, payload={
+                "results": resultados, "count": 25}))
     result = asyncio.run(
         JobSearchService((provider,)).search(
             db_session, SearchCriteria(desired_title="Vaga"), ProfessionalProfile()
@@ -367,4 +370,3 @@ def test_ausencia_de_dados_pessoais_em_logs(db_session, caplog) -> None:
     assert "secreto@example.com" not in texto
     assert "app-key-teste" not in texto
     assert "app-id-teste" not in texto
-

@@ -60,7 +60,11 @@ def _make_app(database_engine, rate_limit_policy=None):
 def _register(client, email="ana@example.com", password="Uma-senha-forte-123"):
     return client.post(
         "/auth/register",
-        json={"email": email, "password": password, "full_name": "Ana Silva", "display_name": "Ana"},
+        json={
+            "email": email,
+            "password": password,
+            "full_name": "Ana Silva",
+            "display_name": "Ana"},
     )
 
 
@@ -408,7 +412,7 @@ def test_redefinicao_token_expirado(database_engine):
 
 def test_redefinicao_token_ja_usado(database_engine, capsys):
     app = _make_app(database_engine)
-    factory = create_session_factory(database_engine)
+    create_session_factory(database_engine)
     with TestClient(app) as client:
         _register(client)
         client.post("/auth/forgot-password", json={"email": "ana@example.com"})
@@ -506,7 +510,7 @@ def _validate(client, token: str):
 
 def test_validate_reset_token_valido_nao_consumo(database_engine, capsys):
     app = _make_app(database_engine)
-    factory = create_session_factory(database_engine)
+    create_session_factory(database_engine)
     with TestClient(app) as client:
         _register(client)
         client.post("/auth/forgot-password", json={"email": "ana@example.com"})
@@ -577,7 +581,7 @@ def test_validate_reset_token_expirado(database_engine):
 
 def test_validate_reset_token_ja_usado(database_engine, capsys):
     app = _make_app(database_engine)
-    factory = create_session_factory(database_engine)
+    create_session_factory(database_engine)
     with TestClient(app) as client:
         _register(client)
         client.post("/auth/forgot-password", json={"email": "ana@example.com"})
@@ -639,7 +643,8 @@ def test_password_reset_tokens_migration_upgrade_downgrade():
             config.attributes["connection"] = connection
             command.upgrade(config, "e5f6a7b8c9d0")
             command.upgrade(config, "a1b2c3d4e5f6")
-            assert connection.execute(text("SELECT 1 FROM password_reset_tokens LIMIT 1")).scalar() is None
+            assert connection.execute(
+                text("SELECT 1 FROM password_reset_tokens LIMIT 1")).scalar() is None
             command.downgrade(config, "e5f6a7b8c9d0")
             tabelas = {
                 row[0]

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_db_session
-from app.db.models import ApplicationHistoryORM, ApplicationORM, ApplicationSnapshotORM, UserORM
+from app.db.models import ApplicationHistoryORM, ApplicationORM, UserORM
 from app.db.session import create_session_factory
 from app.main import create_app
 from app.models.application import (
@@ -77,9 +77,17 @@ def test_submitted_requires_non_future_date_and_stale_version_conflicts() -> Non
     with pytest.raises(ApplicationValidationError):
         service.change_status(application, status="submitted", applied_at=None, expected_version=1)
     with pytest.raises(ApplicationValidationError):
-        service.change_status(application, status="submitted", applied_at=date.max, expected_version=1)
+        service.change_status(
+            application,
+            status="submitted",
+            applied_at=date.max,
+            expected_version=1)
     with pytest.raises(ApplicationConflictError):
-        service.change_status(application, status="submitted", applied_at=date.today(), expected_version=2)
+        service.change_status(
+            application,
+            status="submitted",
+            applied_at=date.today(),
+            expected_version=2)
 
 
 def test_create_copies_draft_snapshot_and_rejects_foreign_or_other_vacancy_draft() -> None:
@@ -134,8 +142,13 @@ def _credentials(client: TestClient, email: str, factory) -> dict[str, str]:
         if user is not None:
             user.email_verified = True
             session.commit()
-    assert client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
-    return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
+    assert client.post(
+        "/auth/login",
+        json={
+            "email": email,
+            "password": password}).status_code == 200
+    return {name: client.cookies.get(name) for name in (
+        "access_token", "refresh_token", "csrf_token")}
 
 
 def _use(client: TestClient, credentials: dict[str, str]) -> None:
@@ -172,7 +185,9 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
         "/me/applications", json={"vacancy_id": str(vacancy_id)}, headers={"X-CSRF-Token": "token-invalido"}
     ).status_code == 403
     with factory() as session:
-        user = session.scalar(select(UserORM).where(UserORM.email_normalized == "alice-apps@example.com"))
+        user = session.scalar(
+            select(UserORM).where(
+                UserORM.email_normalized == "alice-apps@example.com"))
         draft = ApplicationDraftRepository().save(
             session, ApplicationDraft(
                 user_id=user.id, vacancy_id=vacancy_id,
@@ -217,7 +232,9 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
     _use(client, alice)
     with factory() as session:
         # Regrava o conteúdo do rascunho para comprovar que o snapshot é independente.
-        owner = session.scalar(select(UserORM).where(UserORM.email_normalized == "alice-apps@example.com"))
+        owner = session.scalar(
+            select(UserORM).where(
+                UserORM.email_normalized == "alice-apps@example.com"))
         previous = ApplicationDraftRepository().get_by_id(session, owner.id, draft_id)
         replacement = ApplicationDraft(
             id=previous.id, user_id=previous.user_id, vacancy_id=previous.vacancy_id,
@@ -252,7 +269,11 @@ def test_active_unique_filter_pagination_cancel_and_reapply(application_client) 
     headers = _csrf(credentials)
     created = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=headers)
     assert created.status_code == 201
-    duplicate = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=headers)
+    duplicate = client.post(
+        "/me/applications",
+        json={
+            "vacancy_id": str(vacancy_id)},
+        headers=headers)
     assert duplicate.status_code == 409
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(ApplicationORM)) == 1
@@ -273,7 +294,10 @@ def test_active_unique_filter_pagination_cancel_and_reapply(application_client) 
     ).json()
     submitted = client.post(
         f"/me/applications/{second.json()['id']}/status",
-        json={"version": ready["version"], "status": "submitted", "applied_at": date.today().isoformat()},
+        json={
+            "version": ready["version"],
+            "status": "submitted",
+            "applied_at": date.today().isoformat()},
         headers=headers,
     ).json()
     rejected = client.post(
@@ -281,7 +305,9 @@ def test_active_unique_filter_pagination_cancel_and_reapply(application_client) 
         json={"version": submitted['version'], "status": "rejected"}, headers=headers,
     )
     assert rejected.status_code == 200
-    assert client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=headers).status_code == 201
+    assert client.post("/me/applications",
+                       json={"vacancy_id": str(vacancy_id)},
+                       headers=headers).status_code == 201
 
 
 def test_submitted_date_is_required_future_rejected_and_immutable(application_client) -> None:
@@ -290,7 +316,11 @@ def test_submitted_date_is_required_future_rejected_and_immutable(application_cl
     credentials = _credentials(client, "submitted-date@example.com", factory)
     _use(client, credentials)
     headers = _csrf(credentials)
-    created = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=headers).json()
+    created = client.post(
+        "/me/applications",
+        json={
+            "vacancy_id": str(vacancy_id)},
+        headers=headers).json()
     ready = client.post(
         f"/me/applications/{created['id']}/status",
         json={"version": created["version"], "status": "ready_to_submit"}, headers=headers,
@@ -308,7 +338,10 @@ def test_submitted_date_is_required_future_rejected_and_immutable(application_cl
     assert future.status_code == 422
     submitted = client.post(
         f"/me/applications/{created['id']}/status",
-        json={"version": ready.json()["version"], "status": "submitted", "applied_at": date.today().isoformat()},
+        json={
+            "version": ready.json()["version"],
+            "status": "submitted",
+            "applied_at": date.today().isoformat()},
         headers=headers,
     )
     assert submitted.status_code == 200
@@ -322,19 +355,29 @@ def test_submitted_date_is_required_future_rejected_and_immutable(application_cl
     assert under_review.json()["applied_at"] == date.today().isoformat()
     attempted_change = client.post(
         f"/me/applications/{created['id']}/status",
-        json={"version": under_review.json()["version"], "status": "interview", "applied_at": "2000-01-01"},
+        json={
+            "version": under_review.json()["version"],
+            "status": "interview",
+            "applied_at": "2000-01-01"},
         headers=headers,
     )
     assert attempted_change.status_code == 422
 
 
-def test_csrf_is_required_on_all_mutations_and_stale_version_returns_409(application_client) -> None:
+def test_csrf_is_required_on_all_mutations_and_stale_version_returns_409(
+        application_client) -> None:
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
     credentials = _credentials(client, "csrf-apps@example.com", factory)
     _use(client, credentials)
-    created = client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}, headers=_csrf(credentials)).json()
-    assert client.patch(f"/me/applications/{created['id']}", json={"version": 1, "notes": "x"}).status_code == 403
+    created = client.post("/me/applications",
+                          json={"vacancy_id": str(vacancy_id)},
+                          headers=_csrf(credentials)).json()
+    assert client.patch(
+        f"/me/applications/{created['id']}",
+        json={
+            "version": 1,
+            "notes": "x"}).status_code == 403
     assert client.patch(
         f"/me/applications/{created['id']}", json={"version": 1, "notes": "x"},
         headers={"X-CSRF-Token": "token-invalido"},
@@ -346,7 +389,10 @@ def test_csrf_is_required_on_all_mutations_and_stale_version_returns_409(applica
         f"/me/applications/{created['id']}/status", json={"version": 1, "status": "cancelled"},
         headers={"X-CSRF-Token": "token-invalido"},
     ).status_code == 403
-    assert client.post(f"/me/applications/{created['id']}/cancel", json={"version": 1}).status_code == 403
+    assert client.post(
+        f"/me/applications/{created['id']}/cancel",
+        json={
+            "version": 1}).status_code == 403
     assert client.post(
         f"/me/applications/{created['id']}/cancel", json={"version": 1},
         headers={"X-CSRF-Token": "token-invalido"},
@@ -357,7 +403,8 @@ def test_csrf_is_required_on_all_mutations_and_stale_version_returns_409(applica
     assert stale.status_code == 409
 
 
-def test_database_partial_unique_index_and_draft_delete_preserve_snapshot(database_engine, db_session) -> None:
+def test_database_partial_unique_index_and_draft_delete_preserve_snapshot(
+        database_engine, db_session) -> None:
     user = UserORM()
     db_session.add(user)
     vacancy_id = JobVacancyRepository().create(db_session, JobVacancy("Vaga snapshot", company="Companhia"))
@@ -367,7 +414,11 @@ def test_database_partial_unique_index_and_draft_delete_preserve_snapshot(databa
     )
     draft = ApplicationDraftRepository().save(db_session, draft)
     domain_vacancy = JobVacancyRepository().get_by_id(db_session, vacancy_id)
-    application = ApplicationService().create(user_id=user.id, vacancy_id=vacancy_id, vacancy=domain_vacancy, draft=draft)
+    application = ApplicationService().create(
+        user_id=user.id,
+        vacancy_id=vacancy_id,
+        vacancy=domain_vacancy,
+        draft=draft)
     repository = ApplicationRepository()
     saved = repository.create(db_session, application)
     assert saved.snapshot[0].content == "Conteúdo congelado"
@@ -404,14 +455,17 @@ def test_draft_deletion_keeps_application_snapshot_and_nulls_reference(database_
         ApplicationDraftRepository().save(session, changed_draft)
         session.commit()
         ApplicationDraftRepository().delete(session, user.id, draft.id)
-        ProfessionalProfileRepository().save(session, user.id, ProfessionalProfile(name="Perfil atualizado depois"))
+        ProfessionalProfileRepository().save(
+            session, user.id, ProfessionalProfile(
+                name="Perfil atualizado depois"))
         session.commit()
         restored = ApplicationRepository().get_by_id(session, user.id, app_domain.id)
         assert restored.draft_id is None
         assert restored.snapshot[0].content == "Snapshot preservado"
 
 
-def test_history_does_not_store_notes_text_or_expose_client_validation_body(application_client, caplog) -> None:
+def test_history_does_not_store_notes_text_or_expose_client_validation_body(
+        application_client, caplog) -> None:
     client, factory = application_client
     vacancy_id = _seed_vacancy(factory)
     credentials = _credentials(client, "privacy-apps@example.com", factory)

@@ -49,11 +49,19 @@ def test_expired_tampered_wrong_issuer_and_wrong_audience_tokens_are_rejected() 
     with pytest.raises(InvalidAccessToken):
         manager.decode(altered)
 
-    other_issuer = AccessTokenManager(Settings(app_env="test", jwt_secret_key=secret, jwt_issuer="outro-emissor"))
+    other_issuer = AccessTokenManager(
+        Settings(
+            app_env="test",
+            jwt_secret_key=secret,
+            jwt_issuer="outro-emissor"))
     with pytest.raises(InvalidAccessToken):
         manager.decode(other_issuer.issue(user_id, session_id).value)
 
-    other_audience = AccessTokenManager(Settings(app_env="test", jwt_secret_key=secret, jwt_audience="outro-cliente"))
+    other_audience = AccessTokenManager(
+        Settings(
+            app_env="test",
+            jwt_secret_key=secret,
+            jwt_audience="outro-cliente"))
     with pytest.raises(InvalidAccessToken):
         manager.decode(other_audience.issue(user_id, session_id).value)
 
@@ -79,6 +87,7 @@ def test_cookie_settings_validate_same_site_and_positive_token_lifetimes() -> No
         {"APP_ENV": "production", "AUTH_COOKIE_SECURE": "true"}
     ).auth_cookie_secure is True
     with pytest.raises(SettingsError, match="SameSite 'none'"):
-        Settings.from_env({"APP_ENV": "test", "AUTH_COOKIE_SAMESITE": "none", "JWT_SECRET_KEY": secrets.token_urlsafe(48)}).validate_authentication()
+        Settings.from_env({"APP_ENV": "test", "AUTH_COOKIE_SAMESITE": "none",
+                          "JWT_SECRET_KEY": secrets.token_urlsafe(48)}).validate_authentication()
     with pytest.raises(SettingsError, match="ACCESS_TOKEN_TTL_MINUTES"):
         Settings.from_env({"APP_ENV": "test", "ACCESS_TOKEN_TTL_MINUTES": "0"})

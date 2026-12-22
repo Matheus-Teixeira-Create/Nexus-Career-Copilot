@@ -12,7 +12,6 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.db.base import Base
 from app.db.models import UserORM
 from app.db.session import create_database_engine, create_session_factory
-from app.models.application import ApplicationStatus
 from app.models.job_vacancy import JobVacancy
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.job_vacancy_repository import JobVacancyRepository
@@ -47,7 +46,8 @@ def postgresql_application_factory():
         engine.dispose()
 
 
-def test_postgresql_rejects_concurrent_active_duplicate_applications(postgresql_application_factory) -> None:
+def test_postgresql_rejects_concurrent_active_duplicate_applications(
+        postgresql_application_factory) -> None:
     factory = postgresql_application_factory
     user_id = uuid4()
     with factory.begin() as setup:
@@ -73,7 +73,8 @@ def test_postgresql_rejects_concurrent_active_duplicate_applications(postgresql_
     assert sorted(results) == ["conflito", "criada"]
 
 
-def test_postgresql_rejects_stale_concurrent_application_updates(postgresql_application_factory) -> None:
+def test_postgresql_rejects_stale_concurrent_application_updates(
+        postgresql_application_factory) -> None:
     factory = postgresql_application_factory
     user_id = uuid4()
     with factory.begin() as setup:

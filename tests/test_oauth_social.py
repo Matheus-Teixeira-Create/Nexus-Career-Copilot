@@ -6,18 +6,16 @@ sem depender de rede nem de provedores externos.
 
 from base64 import urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
 import secrets
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from app.db.base import Base
-from app.db.models import AccountDeleteRequestORM, SocialIdentityORM
-from app.repositories.social_identity_repository import SocialIdentityRepository
+from app.db.models import AccountDeleteRequestORM
 from app.services.authentication_service import AuthenticationService
 from config.settings import Settings
 
@@ -125,7 +123,6 @@ class FakeOAuthClient:
         )
 
 
-
 @pytest.fixture
 def session():
     engine = create_engine("sqlite:///:memory:")
@@ -209,6 +206,7 @@ class TestOAuthStart:
         assert data.provider == "google"
         assert data.intent == "login"
 
+
 def _cookie(settings):
     from app.security.oauth_state import build_oauth_session_data, encode_cookie
     data = build_oauth_session_data(settings, "google", "login")
@@ -233,7 +231,8 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "login"
         assert result.credentials is not None
         user = result.credentials.user
@@ -259,7 +258,8 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]},
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "login"
         user = result.credentials.user
         assert len(user.full_name) <= 120
@@ -285,7 +285,8 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]},
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "login"
         user = result.credentials.user
         assert "\x00" not in user.full_name
@@ -312,14 +313,21 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]},
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "login"
         user = result.credentials.user
         assert user.full_name == "Usuário"
         assert user.display_name == "Usuário"
 
     def test_callback_cookie_malformado(self, svc, settings):
-        result = svc.oauth_login_or_link("google", "code", None, "cookie-malformado", None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google",
+            "code",
+            None,
+            "cookie-malformado",
+            None,
+            datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "falha_no_login_social"
 
@@ -340,7 +348,8 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
 
     def test_callback_assinatura_invalida(self, svc, session, settings, key_pair):
@@ -360,11 +369,9 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
-
-
-
 
     def test_callback_email_nao_verificado(self, svc, session, settings, key_pair):
         cookie_value, data = _cookie(settings)
@@ -383,7 +390,8 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "email_nao_verificado_no_provedor"
 
@@ -410,13 +418,13 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "login"
         assert result.credentials.user.id == user.id
 
     def test_callback_email_ja_cadastrado_sem_vinculo(self, svc, session, settings, key_pair):
         cookie_value, data = _cookie(settings)
-        from app.db.models import SocialIdentityORM
         user = svc.users.create(session, "usuario@exemplo.com", "usuario@exemplo.com",
                                 "hash-falso", email_verified=True,
                                 full_name="Usuario", display_name="Usuario")
@@ -436,7 +444,8 @@ class TestOAuthCallback:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "email_ja_cadastrado"
         user2 = svc.users.get_by_normalized_email(session, "usuario@exemplo.com")
@@ -445,7 +454,6 @@ class TestOAuthCallback:
 
 class TestOAuthLink:
     def test_link_vincula_identidade(self, svc, session, settings, key_pair):
-        from app.db.models import SocialIdentityORM
         from app.security.oauth_state import build_oauth_session_data, encode_cookie
         user = svc.users.create(session, "outro@exemplo.com", "outro@exemplo.com",
                                 "hash-falso", email_verified=True,
@@ -469,7 +477,13 @@ class TestOAuthLink:
             {"keys": [public_key_jwk(key_pair[1])]}
         )
         principal = _Principal(user)
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, principal, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google",
+            "code",
+            None,
+            cookie_value,
+            principal,
+            datetime.now(UTC))
         assert result.action == "link_done"
         assert svc.get_linked_providers(user) == ["google"]
 
@@ -502,7 +516,13 @@ class TestOAuthLink:
             {"keys": [public_key_jwk(key_pair[1])]}
         )
         principal = _Principal(outro)
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, principal, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google",
+            "code",
+            None,
+            cookie_value,
+            principal,
+            datetime.now(UTC))
         assert result.action == "redirect_login_error"
 
 
@@ -511,7 +531,8 @@ class _Principal:
         self.user = user
 
 
-AuthenticationService._principal_for_test = staticmethod(lambda self, user: _Principal(user) if user else None)
+AuthenticationService._principal_for_test = staticmethod(
+    lambda self, user: _Principal(user) if user else None)
 
 
 class TestOAuthUnlink:
@@ -520,7 +541,11 @@ class TestOAuthUnlink:
         user = svc.users.create(session, "nosenha@exemplo.com", "nosenha@exemplo.com",
                                 None, email_verified=True,
                                 full_name="NoSenha", display_name="NoSenha")
-        session.add(SocialIdentityORM(user_id=user.id, provider="google", subject="subject-nosenha"))
+        session.add(
+            SocialIdentityORM(
+                user_id=user.id,
+                provider="google",
+                subject="subject-nosenha"))
         session.flush()
         principal = _Principal(user)
         removido = svc.oauth_unlink(principal, "google")
@@ -552,7 +577,6 @@ class TestOAuthDelete:
 
 class TestAuthNoPassword:
     def test_login_senha_conta_sem_senha_recusa(self, svc, session):
-        from app.db.models import SocialIdentityORM
         from app.services.authentication_service import InvalidCredentialsError
         user = svc.users.create(session, "nosenha2@exemplo.com", "nosenha2@exemplo.com",
                                 None, email_verified=True,
@@ -580,7 +604,8 @@ class TestOAuthCallbackIssAud:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "falha_no_login_social"
 
@@ -601,7 +626,8 @@ class TestOAuthCallbackIssAud:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "falha_no_login_social"
 
@@ -622,7 +648,8 @@ class TestOAuthCallbackIssAud:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_value, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, cookie_value, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
 
     def test_callback_state_de_outro_navegador(self, svc, session, settings, key_pair):
@@ -645,7 +672,8 @@ class TestOAuthCallbackIssAud:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, outro_cookie, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google", "code", None, outro_cookie, None, datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "falha_no_login_social"
 
@@ -654,7 +682,12 @@ class TestOAuthCallbackIssAud:
         from datetime import UTC, datetime, timedelta
         from dataclasses import replace
         expirada = build_oauth_session_data(settings, "google", "login")
-        expirada = replace(expirada, expires_at=(datetime.now(UTC) - timedelta(seconds=10)).isoformat())
+        expirada = replace(
+            expirada,
+            expires_at=(
+                datetime.now(UTC) -
+                timedelta(
+                    seconds=10)).isoformat())
         cookie_expirado = encode_cookie(settings, expirada)
         private_key, _ = key_pair
         id_token = make_id_token(private_key, {
@@ -671,7 +704,13 @@ class TestOAuthCallbackIssAud:
             settings, {"id_token": id_token},
             {"keys": [public_key_jwk(key_pair[1])]}
         )
-        result = svc.oauth_login_or_link("google", "code", None, cookie_expirado, None, datetime.now(UTC))
+        result = svc.oauth_login_or_link(
+            "google",
+            "code",
+            None,
+            cookie_expirado,
+            None,
+            datetime.now(UTC))
         assert result.action == "redirect_login_error"
         assert result.error_code == "falha_no_login_social"
 
@@ -701,7 +740,6 @@ class TestOAuthDeleteLink:
             svc.confirm_delete_request(token_hash, _Principal(user))
 
     def test_exclusao_link_valido_remove_conta(self, svc, session, settings):
-        from app.db.models import AccountDeleteRequestORM
         import hashlib
         user = svc.users.create(session, "validdel@exemplo.com", "validdel@exemplo.com",
                                 None, email_verified=True,

@@ -205,7 +205,8 @@ def test_jwt_secret_accepts_at_least_256_random_bits() -> None:
         base64.urlsafe_b64encode(bytes(range(32))).decode("ascii").rstrip("="),
         base64.urlsafe_b64encode(b"Passw0rd!EntropyX" * 2).decode("ascii").rstrip("="),
         base64.urlsafe_b64encode(b"password" + secrets.token_bytes(32)).decode("ascii").rstrip("="),
-        base64.urlsafe_b64encode(b"qwertyuiop" + secrets.token_bytes(32)).decode("ascii").rstrip("="),
+        base64.urlsafe_b64encode(b"qwertyuiop" + secrets.token_bytes(32)
+                                 ).decode("ascii").rstrip("="),
     ],
     ids=[
         "ausente", "vazio", "malformado", "curto", "repetitivo", "sequencia-alfabetica",

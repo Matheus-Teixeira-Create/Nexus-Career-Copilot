@@ -5,29 +5,31 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PhoneInput, DEFAULT_COUNTRY, COUNTRIES, countryFlag } from './PhoneInput';
 
-function renderPhoneInput(props: Partial<Parameters<typeof PhoneInput>[0]> = {}) {
+type PhoneInputProps = Parameters<typeof PhoneInput>[0];
+
+function renderPhoneInput(props: Partial<PhoneInputProps> = {}) {
   const onE164Change = vi.fn();
   const onCountryChange = vi.fn();
   const onValidationChange = vi.fn();
 
-  function Wrapper() {
-    const [value, setValue] = useState(props.value ?? '');
+  function Wrapper({ value, country, disabled, error }: Partial<PhoneInputProps>) {
+    const [inputValue, setInputValue] = useState(value ?? '');
     return (
       <PhoneInput
         label="Telefone (opcional)"
-        value={value}
-        onChange={setValue}
-        country={props.country ?? DEFAULT_COUNTRY}
+        value={inputValue}
+        onChange={setInputValue}
+        country={country ?? DEFAULT_COUNTRY}
         onCountryChange={onCountryChange}
         onE164Change={onE164Change}
         onValidationChange={onValidationChange}
-        disabled={props.disabled ?? false}
-        error={props.error}
+        disabled={disabled ?? false}
+        error={error ?? undefined}
       />
     );
   }
 
-  render(<Wrapper />);
+  render(<Wrapper {...props} />);
   return {
     screen,
     onE164Change,
