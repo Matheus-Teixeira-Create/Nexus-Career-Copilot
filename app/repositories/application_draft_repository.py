@@ -134,4 +134,5 @@ class ApplicationDraftRepository:
 
     @staticmethod
     def _utc(value: datetime) -> datetime:
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return value.replace(
+            tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)

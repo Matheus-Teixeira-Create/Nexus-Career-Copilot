@@ -1,7 +1,6 @@
 """Gera rascunhos determinísticos a partir de dados informados pelo usuário."""
 
 from dataclasses import dataclass
-from decimal import Decimal
 import re
 import unicodedata
 from uuid import UUID, uuid4
@@ -65,24 +64,36 @@ def _render_known_template(item: DraftItem, roots: dict[str, object]) -> str:
             return values[0]
         if label == "Competências":
             if not paths or any(
-                not re.fullmatch(r"profile\.(technical_skills|technologies|behavioral_skills)\[\d+\]", path)
+                not re.fullmatch(
+                    r"profile\.(technical_skills|technologies|behavioral_skills)\[\d+\]", path)
                 for path in paths
             ):
                 raise DraftFactValidationError("As origens de competências não são válidas.")
             return ", ".join(values)
         if label == "Experiência":
-            matched = [re.fullmatch(r"profile\.experience\[(\d+)\]\.(role|organization|description)", path) for path in paths]
+            matched = [
+                re.fullmatch(
+                    r"profile\.experience\[(\d+)\]\.(role|organization|description)",
+                    path) for path in paths]
             if (
                 len(paths) not in (2, 3)
                 or any(match is None for match in matched)
                 or len({match.group(1) for match in matched if match}) != 1
-                or [match.group(2) for match in matched if match] not in (["role", "organization"], ["role", "organization", "description"])
+                or [
+                    match.group(2) for match in matched if match
+                ] not in (
+                    ["role", "organization"],
+                    ["role", "organization", "description"],
+                )
             ):
                 raise DraftFactValidationError("As origens da experiência não são válidas.")
             return " — ".join(values)
         if label == "Formação":
             allowed = ["degree", "field_of_study", "institution", "description"]
-            matched = [re.fullmatch(r"profile\.education\[(\d+)\]\.([a-z_]+)", path) for path in paths]
+            matched = [
+                re.fullmatch(
+                    r"profile\.education\[(\d+)\]\.([a-z_]+)",
+                    path) for path in paths]
             fields = [match.group(2) for match in matched if match]
             if (
                 not paths or any(match is None for match in matched)
@@ -99,7 +110,8 @@ def _render_known_template(item: DraftItem, roots: dict[str, object]) -> str:
             return f"{values[0]}: {values[1]}"
         if label == "Projeto":
             allowed = ["name", "description", "url"]
-            matched = [re.fullmatch(r"profile\.projects\[(\d+)\]\.([a-z]+)", path) for path in paths]
+            matched = [re.fullmatch(r"profile\.projects\[(\d+)\]\.([a-z]+)", path)
+                       for path in paths]
             fields = [match.group(2) for match in matched if match]
             if (
                 not fields or fields[0] != "name" or any(match is None for match in matched)
@@ -110,7 +122,10 @@ def _render_known_template(item: DraftItem, roots: dict[str, object]) -> str:
             return " — ".join(values)
         if label == "Curso ou certificação":
             allowed = ["name", "issuer", "credential_url"]
-            matched = [re.fullmatch(r"profile\.courses_certifications\[(\d+)\]\.([a-z_]+)", path) for path in paths]
+            matched = [
+                re.fullmatch(
+                    r"profile\.courses_certifications\[(\d+)\]\.([a-z_]+)",
+                    path) for path in paths]
             fields = [match.group(2) for match in matched if match]
             if (
                 not fields or fields[0] != "name" or any(match is None for match in matched)
@@ -141,33 +156,45 @@ def _render_known_template(item: DraftItem, roots: dict[str, object]) -> str:
             candidate_name = values[cursor]
             cursor += 1
         skill_values: list[str] = []
-        skill_pattern = re.compile(r"profile\.(technical_skills|technologies|behavioral_skills)\[\d+\]")
+        skill_pattern = re.compile(
+            r"profile\.(technical_skills|technologies|behavioral_skills)\[\d+\]")
         while cursor < len(paths) and skill_pattern.fullmatch(paths[cursor]):
             skill_values.append(values[cursor])
             cursor += 1
         experience_values: list[str] = []
         if cursor < len(paths):
             if cursor + 2 != len(paths):
-                raise DraftFactValidationError("As origens da experiência na carta não são válidas.")
+                raise DraftFactValidationError(
+                    "As origens da experiência na carta não são válidas.")
             role = re.fullmatch(r"profile\.experience\[(\d+)\]\.role", paths[cursor])
-            organization = re.fullmatch(r"profile\.experience\[(\d+)\]\.organization", paths[cursor + 1])
+            organization = re.fullmatch(
+                r"profile\.experience\[(\d+)\]\.organization", paths[cursor + 1])
             if not role or not organization or role.group(1) != organization.group(1):
-                raise DraftFactValidationError("As origens da experiência na carta não são válidas.")
+                raise DraftFactValidationError(
+                    "As origens da experiência na carta não são válidas.")
             experience_values = [values[cursor], values[cursor + 1]]
-        paragraphs = [f"Tenho interesse na vaga de {title}" + (f" na {company}" if company else "") + "."]
+        paragraphs = [f"Tenho interesse na vaga de {title}" +
+                      (f" na {company}" if company else "") + "."]
         if candidate_name:
             paragraphs.append(f"Meu nome é {candidate_name}.")
         if skill_values:
-            paragraphs.append("No meu perfil, constam estas competências relacionadas: " + ", ".join(skill_values) + ".")
+            paragraphs.append(
+                "No meu perfil, constam estas competências relacionadas: " +
+                ", ".join(skill_values) +
+                ".")
         if experience_values:
-            paragraphs.append("O perfil também registra a experiência: " + " — ".join(experience_values) + ".")
+            paragraphs.append(
+                "O perfil também registra a experiência: " +
+                " — ".join(experience_values) +
+                ".")
         if len(paragraphs) == 1 and not candidate_name:
             raise DraftFactValidationError("A carta não contém fatos profissionais de origem.")
         paragraphs.extend(["Atenciosamente,"] + ([candidate_name] if candidate_name else []))
         return "\n\n".join(paragraphs)
 
     if kind is DraftItemType.ANSWER:
-        if label == "Localização" and len(paths) == 1 and paths[0] in {"profile.location", "criteria.location"}:
+        if label == "Localização" and len(paths) == 1 and paths[0] in {
+                "profile.location", "criteria.location"}:
             return values[0]
         if label == "Modalidade" and paths == ("criteria.work_mode",):
             return values[0]
@@ -214,16 +241,19 @@ class FactValidator:
             except DraftFactValidationError:
                 raise
             except (AttributeError, IndexError, KeyError, TypeError):
-                raise DraftFactValidationError("O rascunho referencia uma origem inexistente.") from None
+                raise DraftFactValidationError(
+                    "O rascunho referencia uma origem inexistente.") from None
             if item.content != expected_content:
                 raise DraftFactValidationError(
-                    "O item contém texto fora do template ou valores que não correspondem às origens."
+                    "O item contém texto fora do template ou valores que não "
+                    "correspondem às origens."
                 )
             for source in item.sources:
                 try:
                     _resolve(roots, source)
                 except (AttributeError, IndexError, KeyError, TypeError):
-                    raise DraftFactValidationError("O rascunho referencia uma origem inexistente.") from None
+                    raise DraftFactValidationError(
+                        "O rascunho referencia uma origem inexistente.") from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,18 +276,28 @@ class ResumeBuilder:
         def add(label: str, content: str, sources: list[str]) -> None:
             nonlocal position
             if content.strip() and sources:
-                items.append(DraftItem(DraftItemType.RESUME_SECTION, position, label, content, tuple(sources)))
+                items.append(
+                    DraftItem(
+                        DraftItemType.RESUME_SECTION,
+                        position,
+                        label,
+                        content,
+                        tuple(sources)))
                 position += 1
 
         if profile.name:
             add("Nome", profile.name, ["profile.name"])
         if profile.professional_summary:
-            add("Resumo profissional", profile.professional_summary, ["profile.professional_summary"])
+            add("Resumo profissional",
+                profile.professional_summary,
+                ["profile.professional_summary"])
 
         result = self.compatibility.evaluate(profile, vacancy)
         matched = {e.casefold() for assessment in result.met for e in assessment.evidence}
         skills = [*profile.technical_skills, *profile.technologies, *profile.behavioral_skills]
-        ordered_skills = sorted(enumerate(skills), key=lambda pair: (pair[1].casefold() not in matched, pair[0]))
+        ordered_skills = sorted(
+            enumerate(skills), key=lambda pair: (
+                pair[1].casefold() not in matched, pair[0]))
         if ordered_skills:
             skill_sources = []
             for index, skill in ordered_skills:
@@ -267,7 +307,8 @@ class ResumeBuilder:
                 elif original_index < len(profile.technical_skills) + len(profile.technologies):
                     path = f"profile.technologies[{original_index - len(profile.technical_skills)}]"
                 else:
-                    path = f"profile.behavioral_skills[{original_index - len(profile.technical_skills) - len(profile.technologies)}]"
+                    offset = len(profile.technical_skills) + len(profile.technologies)
+                    path = f"profile.behavioral_skills[{original_index - offset}]"
                 skill_sources.append(path)
             add("Competências", ", ".join(skill for _, skill in ordered_skills), skill_sources)
 
@@ -278,31 +319,61 @@ class ResumeBuilder:
             for e in assessment.evidence
         }
         experiences = list(enumerate(profile.experience))
-        experiences.sort(key=lambda pair: (_normalize(f"{pair[1].role} — {pair[1].organization}") not in experience_evidence, pair[0]))
+        experiences.sort(
+            key=lambda pair: (
+                _normalize(f"{pair[1].role} — {pair[1].organization}") not in experience_evidence,
+                pair[0]))
         for index, experience in experiences:
             values = [experience.role, experience.organization]
-            sources = [f"profile.experience[{index}].role", f"profile.experience[{index}].organization"]
+            sources = [f"profile.experience[{index}].role",
+                       f"profile.experience[{index}].organization"]
             if experience.description:
                 values.append(experience.description)
                 sources.append(f"profile.experience[{index}].description")
             add("Experiência", " — ".join(values), sources)
 
         for index, education in enumerate(profile.education):
-            values = [value for value in (education.degree, education.field_of_study, education.institution, education.description) if value]
-            paths = [name for name in ("degree", "field_of_study", "institution", "description") if getattr(education, name)]
-            add("Formação", " — ".join(values), [f"profile.education[{index}].{name}" for name in paths])
+            values = [
+                value for value in (
+                    education.degree,
+                    education.field_of_study,
+                    education.institution,
+                    education.description) if value]
+            paths = [
+                name for name in (
+                    "degree",
+                    "field_of_study",
+                    "institution",
+                    "description") if getattr(
+                    education,
+                    name)]
+            add("Formação", " — ".join(values), [
+                f"profile.education[{index}].{name}" for name in paths])
         for index, language in enumerate(profile.languages):
-            add("Idioma", f"{language.name}: {language.proficiency.value}", [f"profile.languages[{index}].name", f"profile.languages[{index}].proficiency"])
+            add("Idioma", f"{language.name}: {language.proficiency.value}", [
+                f"profile.languages[{index}].name", f"profile.languages[{index}].proficiency"])
         for index, project in enumerate(profile.projects):
-            values = [project.name] + ([project.description] if project.description else []) + ([project.url] if project.url else [])
-            paths = [f"profile.projects[{index}].name"] + ([f"profile.projects[{index}].description"] if project.description else []) + ([f"profile.projects[{index}].url"] if project.url else [])
+            values = [project.name] + ([project.description] if project.description else []
+                                       ) + ([project.url] if project.url else [])
+            paths = [f"profile.projects[{index}].name"] + (
+                [f"profile.projects[{index}].description"] if project.description else []) + (
+                [f"profile.projects[{index}].url"] if project.url else [])
             add("Projeto", " — ".join(values), paths)
         for index, certification in enumerate(profile.courses_certifications):
-            values = [certification.name] + ([certification.issuer] if certification.issuer else []) + ([certification.credential_url] if certification.credential_url else [])
-            paths = [f"profile.courses_certifications[{index}].name"] + ([f"profile.courses_certifications[{index}].issuer"] if certification.issuer else []) + ([f"profile.courses_certifications[{index}].credential_url"] if certification.credential_url else [])
+            values = (
+                [certification.name]
+                + ([certification.issuer] if certification.issuer else [])
+                + ([certification.credential_url] if certification.credential_url else [])
+            )
+            paths = [f"profile.courses_certifications[{index}].name"]
+            if certification.issuer:
+                paths.append(f"profile.courses_certifications[{index}].issuer")
+            if certification.credential_url:
+                paths.append(f"profile.courses_certifications[{index}].credential_url")
             add("Curso ou certificação", " — ".join(values), paths)
         for index, link in enumerate(profile.links):
-            add("Link profissional", f"{link.label}: {link.url}", [f"profile.links[{index}].label", f"profile.links[{index}].url"])
+            add("Link profissional", f"{link.label}: {link.url}", [
+                f"profile.links[{index}].label", f"profile.links[{index}].url"])
         return tuple(items)
 
 
@@ -320,28 +391,51 @@ class CoverLetterBuilder:
         if profile.name:
             paragraphs.append(f"Meu nome é {profile.name}.")
             sources.append("profile.name")
-        skills = [e for a in result.met if a.requirement.category is RequirementCategory.SKILL for e in a.evidence]
+        skills = [
+            e
+            for a in result.met
+            if a.requirement.category is RequirementCategory.SKILL
+            for e in a.evidence
+        ]
         if skills:
-            paragraphs.append("No meu perfil, constam estas competências relacionadas: " + ", ".join(skills) + ".")
+            paragraphs.append(
+                "No meu perfil, constam estas competências relacionadas: " +
+                ", ".join(skills) +
+                ".")
             for skill in skills:
                 for field in ("technical_skills", "technologies", "behavioral_skills"):
                     try:
-                        idx = next(i for i, value in enumerate(getattr(profile, field)) if value == skill)
+                        idx = next(
+                            i for i,
+                            value in enumerate(
+                                getattr(
+                                    profile,
+                                    field)) if value == skill)
                     except StopIteration:
                         continue
                     sources.append(f"profile.{field}[{idx}]")
                     break
-        experience = next((e for a in result.met if a.requirement.category is RequirementCategory.EXPERIENCE for e in a.evidence), None)
+        experience = next(
+            (
+                e
+                for a in result.met
+                if a.requirement.category is RequirementCategory.EXPERIENCE
+                for e in a.evidence
+            ),
+            None)
         if experience:
             paragraphs.append(f"O perfil também registra a experiência: {experience}.")
-            index = next(i for i, e in enumerate(profile.experience) if f"{e.role} — {e.organization}" == experience)
-            sources.extend([f"profile.experience[{index}].role", f"profile.experience[{index}].organization"])
+            index = next(i for i, e in enumerate(profile.experience)
+                         if f"{e.role} — {e.organization}" == experience)
+            sources.extend([f"profile.experience[{index}].role",
+                           f"profile.experience[{index}].organization"])
         if len(paragraphs) == 1 and not profile.name:
             return None
         paragraphs.append("Atenciosamente,")
         if profile.name:
             paragraphs.append(profile.name)
-        return DraftItem(DraftItemType.COVER_LETTER, 0, "Carta de apresentação", "\n\n".join(paragraphs), tuple(dict.fromkeys(sources)))
+        return DraftItem(DraftItemType.COVER_LETTER, 0, "Carta de apresentação",
+                         "\n\n".join(paragraphs), tuple(dict.fromkeys(sources)))
 
 
 class AnswerPreparer:
@@ -353,31 +447,80 @@ class AnswerPreparer:
         items: list[DraftItem] = []
         pending: list[DraftPending] = []
 
-        def answer(label: str, content: str | None, source: str | None, key: str, description: str) -> None:
+        def answer(label: str, content: str | None, source: str |
+                   None, key: str, description: str) -> None:
             if content and source:
                 items.append(DraftItem(DraftItemType.ANSWER, len(items), label, content, (source,)))
             else:
                 pending.append(DraftPending(key, description))
 
         location = profile.location or (criteria.location if criteria else None)
-        location_source = "profile.location" if profile.location else ("criteria.location" if criteria and criteria.location else None)
-        answer("Localização", location, location_source, "location", "Informe a localização que deseja usar na candidatura.")
+        location_source = "profile.location" if profile.location else (
+            "criteria.location" if criteria and criteria.location else None)
+        answer("Localização", location, location_source, "location",
+               "Informe a localização que deseja usar na candidatura.")
         mode = criteria.work_mode if criteria else None
         mode_value = getattr(mode, "value", mode) if mode else None
-        answer("Modalidade", str(mode_value) if mode_value else None, "criteria.work_mode" if mode_value else None, "work_mode", "Informe a modalidade de trabalho desejada.")
+        answer(
+            "Modalidade",
+            str(mode_value) if mode_value else None,
+            "criteria.work_mode" if mode_value else None,
+            "work_mode",
+            "Informe a modalidade de trabalho desejada.")
         if profile.languages:
-            content = ", ".join(f"{language.name}: {language.proficiency.value}" for language in profile.languages)
-            items.append(DraftItem(DraftItemType.ANSWER, len(items), "Idiomas", content, tuple(f"profile.languages[{i}].{field}" for i in range(len(profile.languages)) for field in ("name", "proficiency"))))
+            content = ", ".join(
+                f"{language.name}: {language.proficiency.value}" for language in profile.languages)
+            items.append(
+                DraftItem(
+                    DraftItemType.ANSWER,
+                    len(items),
+                    "Idiomas",
+                    content,
+                    tuple(
+                        f"profile.languages[{i}].{field}" for i in range(
+                            len(
+                                profile.languages)) for field in (
+                            "name",
+                            "proficiency"))))
         else:
-            pending.append(DraftPending("languages", "Informe os idiomas e níveis que deseja declarar."))
+            pending.append(
+                DraftPending(
+                    "languages",
+                    "Informe os idiomas e níveis que deseja declarar."))
         if criteria and (criteria.salary_min is not None or criteria.salary_max is not None):
-            amounts = [str(value) for value in (criteria.salary_min, criteria.salary_max) if value is not None]
-            sources = tuple(f"criteria.{key}" for key, value in (("salary_min", criteria.salary_min), ("salary_max", criteria.salary_max)) if value is not None)
-            items.append(DraftItem(DraftItemType.ANSWER, len(items), "Faixa salarial indicada nos critérios", "Faixa salarial buscada: " + " a ".join(amounts), sources))
+            amounts = [
+                str(value) for value in (
+                    criteria.salary_min,
+                    criteria.salary_max) if value is not None]
+            sources = tuple(
+                f"criteria.{key}"
+                for key, value in (
+                    ("salary_min", criteria.salary_min),
+                    ("salary_max", criteria.salary_max),
+                )
+                if value is not None
+            )
+            items.append(
+                DraftItem(
+                    DraftItemType.ANSWER,
+                    len(items),
+                    "Faixa salarial indicada nos critérios",
+                    "Faixa salarial buscada: " +
+                    " a ".join(amounts),
+                    sources))
         else:
-            pending.append(DraftPending("salary_expectation", "Informe a pretensão salarial se desejar responder a essa pergunta."))
-        pending.append(DraftPending("availability", "Informe sua disponibilidade para início; ela não consta no perfil."))
-        pending.append(DraftPending("contact_phone", "Informe um telefone somente se desejar incluí-lo na candidatura."))
+            pending.append(
+                DraftPending(
+                    "salary_expectation",
+                    "Informe a pretensão salarial se desejar responder a essa pergunta."))
+        pending.append(
+            DraftPending(
+                "availability",
+                "Informe sua disponibilidade para início; ela não consta no perfil."))
+        pending.append(
+            DraftPending(
+                "contact_phone",
+                "Informe um telefone somente se desejar incluí-lo na candidatura."))
         return tuple(items), tuple(pending)
 
 
@@ -400,17 +543,28 @@ class ApplicationDraftService:
         generated = list(self.resume_builder.build(profile, vacancy))
         letter = self.cover_letter_builder.build(profile, vacancy)
         if letter:
-            generated.append(DraftItem(letter.item_type, len(generated), letter.label, letter.content, letter.sources))
+            generated.append(
+                DraftItem(
+                    letter.item_type,
+                    len(generated),
+                    letter.label,
+                    letter.content,
+                    letter.sources))
         answers, pendings = self.answer_preparer.build(profile, criteria)
         for answer in answers:
-            generated.append(DraftItem(answer.item_type, len(generated), answer.label, answer.content, answer.sources))
+            generated.append(
+                DraftItem(
+                    answer.item_type,
+                    len(generated),
+                    answer.label,
+                    answer.content,
+                    answer.sources))
 
         edited = sorted(
             (item for item in (existing.items if existing else ()) if item.user_edited),
             key=lambda item: (item.position, str(item.id)),
         )
         edited_positions = {item.position for item in edited}
-        edited_slots = {(item.item_type, item.label) for item in edited}
         retained_generated: list[DraftItem] = []
         conflicts: list[DraftPending] = []
         for item in generated:
@@ -428,7 +582,9 @@ class ApplicationDraftService:
                 conflicts.append(
                     DraftPending(
                         f"regeneration_conflict_{conflicting_edit.id.hex}_{item.position}",
-                        f"A seção '{item.label}' foi regenerada, mas a edição do usuário foi preservada no lugar; revise-a manualmente.",
+                        f"A seção '{item.label}'"
+                        + " foi regenerada, mas a edição do usuário foi preservada"
+                        + " no lugar; revise-a manualmente.",
                     )
                 )
                 continue
@@ -439,7 +595,14 @@ class ApplicationDraftService:
             key=lambda item: (item.position, 0 if item.user_edited else 1, str(item.id)),
         )
         all_items = tuple(
-            DraftItem(item.item_type, index, item.label, item.content, item.sources, item.user_edited, item.id)
+            DraftItem(
+                item.item_type,
+                index,
+                item.label,
+                item.content,
+                item.sources,
+                item.user_edited,
+                item.id)
             for index, item in enumerate(combined)
         )
         old_pending = {p.key: p for p in (existing.pending if existing else ())}
@@ -476,9 +639,14 @@ class ApplicationDraftService:
         known_pending = {item.id for item in draft.pending}
         if not set(edits).issubset(known_items) or not resolve_pending.issubset(known_pending):
             raise DraftValidationError("Item ou pendência não pertence ao rascunho.")
-        items = tuple(item.edited(edits[item.id]) if item.id in edits else item for item in draft.items)
+        items = tuple(item.edited(edits[item.id])
+                      if item.id in edits else item for item in draft.items)
         pending = tuple(
-            DraftPending(item.key, item.description, True, item.id) if item.id in resolve_pending else item
+            DraftPending(
+                item.key,
+                item.description,
+                True,
+                item.id) if item.id in resolve_pending else item
             for item in draft.pending
         )
         return ApplicationDraft(

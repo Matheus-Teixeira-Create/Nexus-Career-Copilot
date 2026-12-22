@@ -64,7 +64,8 @@ def _optional_decimal(value: Any, field: str) -> Decimal | None:
     if not amount.is_finite() or amount < 0:
         raise VacancyValidationError(f"{field} deve ser um número finito e não negativo.")
     if amount >= Decimal("1000000000000") or amount.quantize(Decimal("0.01")) != amount:
-        raise VacancyValidationError(f"{field} deve caber em um valor com até 12 dígitos inteiros e 2 decimais.")
+        raise VacancyValidationError(
+            f"{field} deve caber em um valor com até 12 dígitos inteiros e 2 decimais.")
     return amount
 
 
@@ -105,7 +106,8 @@ def canonicalize_job_url(value: str | None) -> str | None:
         hostname = parsed.hostname
         port = parsed.port
     except ValueError:
-        raise VacancyValidationError("original_url deve ser uma URL HTTP ou HTTPS válida.") from None
+        raise VacancyValidationError(
+            "original_url deve ser uma URL HTTP ou HTTPS válida.") from None
     scheme = parsed.scheme.casefold()
     if scheme not in {"http", "https"} or not hostname or parsed.username or parsed.password:
         raise VacancyValidationError("original_url deve ser uma URL HTTP ou HTTPS válida.")
@@ -113,7 +115,8 @@ def canonicalize_job_url(value: str | None) -> str | None:
     try:
         host = hostname.encode("idna").decode("ascii").casefold().rstrip(".")
     except UnicodeError:
-        raise VacancyValidationError("original_url deve ser uma URL HTTP ou HTTPS válida.") from None
+        raise VacancyValidationError(
+            "original_url deve ser uma URL HTTP ou HTTPS válida.") from None
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
     default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
@@ -175,12 +178,14 @@ class JobRequirement:
             category = RequirementCategory(self.category)
             importance = RequirementImportance(self.importance)
         except (ValueError, TypeError):
-            raise VacancyValidationError("Categoria ou importância de requisito inválida.") from None
+            raise VacancyValidationError(
+                "Categoria ou importância de requisito inválida.") from None
         description = _required_text(self.description, "description")
         proficiency = self.minimum_proficiency
         if proficiency is not None:
             if category is not RequirementCategory.LANGUAGE:
-                raise VacancyValidationError("minimum_proficiency só pode ser usado em requisitos de idioma.")
+                raise VacancyValidationError(
+                    "minimum_proficiency só pode ser usado em requisitos de idioma.")
             try:
                 proficiency = Proficiency(proficiency)
             except (ValueError, TypeError):
@@ -188,7 +193,8 @@ class JobRequirement:
 
         minimum_years = _optional_years(self.minimum_years)
         if minimum_years is not None and category is not RequirementCategory.EXPERIENCE:
-            raise VacancyValidationError("minimum_years só pode ser usado em requisitos de experiência.")
+            raise VacancyValidationError(
+                "minimum_years só pode ser usado em requisitos de experiência.")
 
         object.__setattr__(self, "category", category)
         object.__setattr__(self, "importance", importance)
@@ -222,18 +228,48 @@ class JobVacancy:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "title", _required_text(self.title, "title"))
-        object.__setattr__(self, "professional_area", _optional_text(self.professional_area, "professional_area", max_length=200))
-        object.__setattr__(self, "provider_id", _optional_text(self.provider_id, "provider_id", max_length=80))
+        object.__setattr__(
+            self,
+            "professional_area",
+            _optional_text(
+                self.professional_area,
+                "professional_area",
+                max_length=200))
+        object.__setattr__(
+            self,
+            "provider_id",
+            _optional_text(
+                self.provider_id,
+                "provider_id",
+                max_length=80))
         if self.provider_id is not None:
             provider_id = self.provider_id.casefold()
             if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}", provider_id):
                 raise VacancyValidationError("provider_id contém caracteres inválidos.")
             object.__setattr__(self, "provider_id", provider_id)
-        object.__setattr__(self, "external_id", _optional_text(self.external_id, "external_id", max_length=300))
+        object.__setattr__(
+            self,
+            "external_id",
+            _optional_text(
+                self.external_id,
+                "external_id",
+                max_length=300))
         object.__setattr__(self, "company", _optional_text(self.company, "company", max_length=200))
         object.__setattr__(self, "description", _optional_text(self.description, "description"))
-        object.__setattr__(self, "location", _optional_text(self.location, "location", max_length=300))
-        object.__setattr__(self, "seniority", _optional_text(self.seniority, "seniority", max_length=100))
+        object.__setattr__(
+            self,
+            "location",
+            _optional_text(
+                self.location,
+                "location",
+                max_length=300))
+        object.__setattr__(
+            self,
+            "seniority",
+            _optional_text(
+                self.seniority,
+                "seniority",
+                max_length=100))
         original_url = _optional_text(self.original_url, "original_url", max_length=2048)
         if original_url is not None:
             canonicalize_job_url(original_url)
@@ -250,7 +286,8 @@ class JobVacancy:
         if currency is not None:
             currency = currency.upper()
             if not re.fullmatch(r"[A-Z]{3}", currency):
-                raise VacancyValidationError("salary_currency deve ser um código de moeda ISO de três letras.")
+                raise VacancyValidationError(
+                    "salary_currency deve ser um código de moeda ISO de três letras.")
         object.__setattr__(self, "salary_currency", currency)
 
         published_at = _optional_date(self.published_at, "published_at")
@@ -259,7 +296,12 @@ class JobVacancy:
             raise VacancyValidationError("expires_at não pode anteceder published_at.")
         object.__setattr__(self, "published_at", published_at)
         object.__setattr__(self, "expires_at", expires_at)
-        object.__setattr__(self, "collected_at", _optional_datetime(self.collected_at, "collected_at"))
+        object.__setattr__(
+            self,
+            "collected_at",
+            _optional_datetime(
+                self.collected_at,
+                "collected_at"))
         object.__setattr__(self, "updated_at", _optional_datetime(self.updated_at, "updated_at"))
 
         requirements = self.requirements
@@ -299,13 +341,15 @@ class JobVacancy:
         converted = dict(values)
         if "requirements" in converted and converted["requirements"] is not None:
             requirements = converted["requirements"]
-            if isinstance(requirements, (str, bytes)) or not isinstance(requirements, (list, tuple)):
+            if isinstance(requirements, (str, bytes)) or not isinstance(
+                    requirements, (list, tuple)):
                 raise VacancyValidationError("requirements deve ser uma lista de requisitos.")
             converted["requirements"] = tuple(_requirement(item) for item in requirements)
         try:
             return cls(**converted)
         except TypeError:
-            raise VacancyValidationError("Campos obrigatórios ausentes ou inválidos na vaga.") from None
+            raise VacancyValidationError(
+                "Campos obrigatórios ausentes ou inválidos na vaga.") from None
 
     def to_dict(self) -> dict[str, Any]:
         """Converte enums, datas e decimais para valores simples."""
@@ -316,9 +360,15 @@ class JobVacancy:
                 "category": requirement.category.value,
                 "importance": requirement.importance.value,
                 "minimum_proficiency": (
-                    requirement.minimum_proficiency.value if requirement.minimum_proficiency else None
+                    requirement.minimum_proficiency.value
+                    if requirement.minimum_proficiency
+                    else None
                 ),
-                "minimum_years": str(requirement.minimum_years) if requirement.minimum_years is not None else None,
+                "minimum_years": (
+                    str(requirement.minimum_years)
+                    if requirement.minimum_years is not None
+                    else None
+                ),
             }
             for requirement in self.requirements
         ]
@@ -341,5 +391,6 @@ def _requirement(value: Any) -> JobRequirement:
         try:
             return JobRequirement(**value)
         except TypeError:
-            raise VacancyValidationError("Registro de requisito contém campos ausentes ou desconhecidos.") from None
+            raise VacancyValidationError(
+                "Registro de requisito contém campos ausentes ou desconhecidos.") from None
     raise VacancyValidationError("Cada item de requirements deve ser um requisito válido.")

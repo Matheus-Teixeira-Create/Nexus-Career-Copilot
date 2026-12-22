@@ -17,12 +17,48 @@ from app.models.job_vacancy import JobVacancy
 
 
 TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {
-    ApplicationStatus.PREPARING: frozenset({ApplicationStatus.READY_TO_SUBMIT, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.READY_TO_SUBMIT: frozenset({ApplicationStatus.SUBMITTED, ApplicationStatus.PREPARING, ApplicationStatus.CANCELLED, ApplicationStatus.SUBMISSION_ERROR}),
-    ApplicationStatus.SUBMISSION_ERROR: frozenset({ApplicationStatus.READY_TO_SUBMIT, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.SUBMITTED: frozenset({ApplicationStatus.UNDER_REVIEW, ApplicationStatus.INTERVIEW, ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.UNDER_REVIEW: frozenset({ApplicationStatus.INTERVIEW, ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.INTERVIEW: frozenset({ApplicationStatus.UNDER_REVIEW, ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED}),
+    ApplicationStatus.PREPARING: frozenset(
+        {
+            ApplicationStatus.READY_TO_SUBMIT,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.READY_TO_SUBMIT: frozenset(
+        {
+            ApplicationStatus.SUBMITTED,
+            ApplicationStatus.PREPARING,
+            ApplicationStatus.CANCELLED,
+            ApplicationStatus.SUBMISSION_ERROR,
+        }
+    ),
+    ApplicationStatus.SUBMISSION_ERROR: frozenset(
+        {
+            ApplicationStatus.READY_TO_SUBMIT,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.SUBMITTED: frozenset(
+        {
+            ApplicationStatus.UNDER_REVIEW,
+            ApplicationStatus.INTERVIEW,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.UNDER_REVIEW: frozenset(
+        {
+            ApplicationStatus.INTERVIEW,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.INTERVIEW: frozenset(
+        {
+            ApplicationStatus.UNDER_REVIEW,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
     ApplicationStatus.REJECTED: frozenset(),
     ApplicationStatus.CANCELLED: frozenset(),
 }
@@ -72,7 +108,8 @@ class ApplicationService:
         today: date | None = None,
     ) -> Application:
         if application.version != expected_version:
-            raise ApplicationConflictError("A candidatura foi alterada. Recarregue antes de tentar novamente.")
+            raise ApplicationConflictError(
+                "A candidatura foi alterada. Recarregue antes de tentar novamente.")
         try:
             target = ApplicationStatus(status)
         except (ValueError, TypeError):
@@ -87,7 +124,8 @@ class ApplicationService:
             if applied_at > (today or datetime.now(timezone.utc).date()):
                 raise ApplicationValidationError("A data de envio não pode estar no futuro.")
         elif applied_at is not None:
-            raise ApplicationValidationError("A data de envio só pode ser informada ao marcar como enviada.")
+            raise ApplicationValidationError(
+                "A data de envio só pode ser informada ao marcar como enviada.")
 
         now = datetime.now(timezone.utc)
         event = ApplicationHistoryEvent(
@@ -98,7 +136,9 @@ class ApplicationService:
         )
         return replace(
             application, status=target,
-            applied_at=applied_at if target is ApplicationStatus.SUBMITTED else application.applied_at,
+            applied_at=(
+                applied_at if target is ApplicationStatus.SUBMITTED else application.applied_at
+            ),
             version=application.version + 1, updated_at=now,
             history=(*application.history, event),
         )
@@ -111,11 +151,17 @@ class ApplicationService:
         expected_version: int,
     ) -> Application:
         if application.version != expected_version:
-            raise ApplicationConflictError("A candidatura foi alterada. Recarregue antes de tentar novamente.")
+            raise ApplicationConflictError(
+                "A candidatura foi alterada. Recarregue antes de tentar novamente.")
         allowed = {"notes", "outcome", "platform"}
         if not changes or not set(changes).issubset(allowed):
             raise ApplicationValidationError("Campos de edição inválidos.")
-        changed = tuple(sorted(name for name, value in changes.items() if getattr(application, name) != value))
+        changed = tuple(
+            sorted(
+                name for name,
+                value in changes.items() if getattr(
+                    application,
+                    name) != value))
         if not changed:
             return application
         now = datetime.now(timezone.utc)

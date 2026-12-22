@@ -37,7 +37,11 @@ def test_salary_values_are_decimal_and_serializable() -> None:
 
 @pytest.mark.parametrize(
     ("raw_salary", "expected"),
-    [("R$ 3.000,00", Decimal("3000.00")), ("3.000", Decimal("3000")), ("3000,50", Decimal("3000.50"))],
+    [
+        ("R$ 3.000,00", Decimal("3000.00")),
+        ("3.000", Decimal("3000")),
+        ("3000,50", Decimal("3000.50")),
+    ],
 )
 def test_salary_values_accept_brazilian_currency_format(raw_salary: str, expected: Decimal) -> None:
     assert SearchCriteria(salary_min=raw_salary).salary_min == expected
@@ -61,7 +65,10 @@ def test_model_rejects_invalid_data(values: dict[str, object]) -> None:
 
 
 def test_service_updates_only_provided_fields_and_can_clear_one() -> None:
-    service = SearchCriteriaService(SearchCriteria(professional_area="Tecnologia", location="Campinas"))
+    service = SearchCriteriaService(
+        SearchCriteria(
+            professional_area="Tecnologia",
+            location="Campinas"))
 
     updated = service.update(desired_title="Desenvolvedor Python", location=None)
 

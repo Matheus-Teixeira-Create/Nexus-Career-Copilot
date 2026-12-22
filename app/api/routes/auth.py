@@ -27,11 +27,10 @@ from app.schemas.auth import (
     ResendVerificationRequest,
     VerifyEmailResponse,
     ForgotPasswordRequest,
-    ValidateResetTokenRequest,
     ValidateResetTokenResponse,
 )
 from app.security.phone import mask_phone
-from app.repositories.social_identity_repository import SocialIdentityRepository
+from app.security.oauth_state import encode_cookie
 from app.services.authentication_service import (
     PHONE_CONSENT_VERSION,
     AuthenticatedPrincipal,
@@ -39,13 +38,9 @@ from app.services.authentication_service import (
     AuthenticationService,
     CsrfValidationError,
     EmailNotVerifiedError,
-    EmailVerificationResult,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
-    OAuthCallbackResult,
     OAuthProviderError,
-    PasswordResetResult,
-    PasswordResetTokenStatus,
 )
 from app.services.email_delivery import create_email_delivery
 from config.settings import Settings, SettingsError
@@ -304,7 +299,11 @@ def validate_reset_token(
     """
     _enforce_rate_limit(request, "password_reset", "")
     status_result = service.validate_password_reset_token(token)
-    status_code = status.HTTP_200_OK if status_result.status == "valid" else status.HTTP_400_BAD_REQUEST
+    status_code = (
+        status.HTTP_200_OK
+        if status_result.status == "valid"
+        else status.HTTP_400_BAD_REQUEST
+    )
     return JSONResponse(
         status_code=status_code,
         content={"status": status_result.status, "message": status_result.message},
@@ -482,7 +481,9 @@ def oauth_unlink(
     service: AuthenticationService = Depends(get_authentication_service),
 ) -> Response:
     if not service.oauth_unlink(principal, provider):
-        raise HTTPException(status_code=403, detail="Não é possível desvincular o único meio de entrada da conta.")
+        raise HTTPException(
+            status_code=403,
+            detail="Não é possível desvincular o único meio de entrada da conta.")
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -513,7 +514,10 @@ def oauth_delete_request(
             type(Exception).__name__,
         )
     return GenericMessageResponse(
-        message="Se a conta estiver sem senha, você receberá um link de confirmação de exclusão por e-mail."
+        message=(
+            "Se a conta estiver sem senha, você receberá um link de "
+            "confirmação de exclusão por e-mail."
+        )
     )
 
 

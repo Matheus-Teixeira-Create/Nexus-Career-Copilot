@@ -150,11 +150,10 @@ export function PlanetCanvas({ interactive = true, onReady, className = '' }: { 
     let previousFrameTime = 0;
     let yawVelocity = 0;
     let pitchVelocity = 0;
-    let resizeObserver: ResizeObserver | undefined;
     let loadedModel: THREE.Object3D | undefined;
     let mixer: THREE.AnimationMixer | undefined;
     let materials = new Set<THREE.Material>();
-    let textures = new Set<THREE.Texture>();
+    const textures = new Set<THREE.Texture>();
 
     function resize() {
       const width = Math.max(1, targetCanvas.clientWidth);
@@ -351,7 +350,7 @@ export function PlanetCanvas({ interactive = true, onReady, className = '' }: { 
     }
     targetCanvas.addEventListener('webglcontextlost', contextLost);
     window.addEventListener('resize', resize);
-    resizeObserver = new ResizeObserver(resize);
+    const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(targetCanvas);
     resize();
 

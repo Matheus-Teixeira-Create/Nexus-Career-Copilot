@@ -1,6 +1,5 @@
 """Testes de metadados, atualização e deduplicação do catálogo compartilhado."""
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -56,7 +55,9 @@ def test_upsert_uses_provider_and_external_id_and_preserves_absent_fields(db_ses
 
 def test_upsert_deduplicates_canonical_url_and_adds_strong_identity(db_session) -> None:
     repository = JobVacancyRepository()
-    url_only = JobVacancy("Vaga importada", original_url="https://jobs.example/careers/42/?utm_source=a")
+    url_only = JobVacancy(
+        "Vaga importada",
+        original_url="https://jobs.example/careers/42/?utm_source=a")
     vacancy_id, _, created = repository.upsert(db_session, url_only)
     db_session.commit()
     assert created is True
@@ -83,7 +84,11 @@ def test_distinct_strong_provider_identities_are_not_merged_by_shared_url(db_ses
     url = "https://company.example/jobs/software-engineer"
     first_id, _, first_created = repository.upsert(
         db_session,
-        JobVacancy("Software Engineer", provider_id="greenhouse", external_id="gh-1", original_url=url),
+        JobVacancy(
+            "Software Engineer",
+            provider_id="greenhouse",
+            external_id="gh-1",
+            original_url=url),
     )
     second_id, _, second_created = repository.upsert(
         db_session,
@@ -101,7 +106,11 @@ def test_incomplete_identity_does_not_merge_into_another_known_provider(db_sessi
     url = "https://company.example/jobs/software-engineer"
     first_id, _, _ = repository.upsert(
         db_session,
-        JobVacancy("Software Engineer", provider_id="greenhouse", external_id="gh-1", original_url=url),
+        JobVacancy(
+            "Software Engineer",
+            provider_id="greenhouse",
+            external_id="gh-1",
+            original_url=url),
     )
     second_id, second, created = repository.upsert(
         db_session,
@@ -169,7 +178,11 @@ def test_unattributed_url_updates_only_one_unambiguous_candidate(db_session) -> 
     url = "https://company.example/jobs/one"
     known_id, _, _ = repository.upsert(
         db_session,
-        JobVacancy("Título conhecido", provider_id="provider-a", external_id="job-1", original_url=url),
+        JobVacancy(
+            "Título conhecido",
+            provider_id="provider-a",
+            external_id="job-1",
+            original_url=url),
     )
     db_session.commit()
 
@@ -186,12 +199,17 @@ def test_unattributed_url_updates_only_one_unambiguous_candidate(db_session) -> 
     assert updated.title == "Título atualizado sem fonte"
 
 
-def test_unattributed_url_with_multiple_candidates_is_rejected_without_overwrite(db_session) -> None:
+def test_unattributed_url_with_multiple_candidates_is_rejected_without_overwrite(
+        db_session) -> None:
     repository = JobVacancyRepository()
     url = "https://company.example/jobs/shared"
     repository.upsert(
         db_session,
-        JobVacancy("Título Greenhouse", provider_id="greenhouse", external_id="gh-1", original_url=url),
+        JobVacancy(
+            "Título Greenhouse",
+            provider_id="greenhouse",
+            external_id="gh-1",
+            original_url=url),
     )
     repository.upsert(
         db_session,

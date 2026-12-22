@@ -33,7 +33,10 @@ class ApplicationRepository:
         )
         row.snapshot = [
             ApplicationSnapshotORM(
-                item_type=item.item_type, position=item.position, label=item.label, content=item.content
+                item_type=item.item_type,
+                position=item.position,
+                label=item.label,
+                content=item.content,
             )
             for item in application.snapshot
         ]
@@ -42,7 +45,8 @@ class ApplicationRepository:
         session.flush()
         return self._to_domain(row)
 
-    def get_by_id(self, session: Session, user_id: UUID, application_id: UUID) -> Application | None:
+    def get_by_id(self, session: Session, user_id: UUID,
+                  application_id: UUID) -> Application | None:
         row = session.scalar(
             select(ApplicationORM)
             .options(selectinload(ApplicationORM.snapshot), selectinload(ApplicationORM.history))
@@ -67,7 +71,8 @@ class ApplicationRepository:
         ).all()
         return tuple(self._to_domain(row, include_details=False) for row in rows)
 
-    def update(self, session: Session, user_id: UUID, application: Application) -> Application | None:
+    def update(self, session: Session, user_id: UUID,
+               application: Application) -> Application | None:
         row = session.scalar(
             select(ApplicationORM)
             .options(selectinload(ApplicationORM.snapshot), selectinload(ApplicationORM.history))
@@ -112,8 +117,11 @@ class ApplicationRepository:
             ) if include_details else (),
             history=tuple(
                 ApplicationHistoryEvent(
-                    id=x.id, occurred_at=_utc(x.occurred_at), event_type=ApplicationEventType(x.event_type),
-                    previous_status=ApplicationStatus(x.previous_status) if x.previous_status else None,
+                    id=x.id,
+                    occurred_at=_utc(x.occurred_at),
+                    event_type=ApplicationEventType(x.event_type),
+                    previous_status=ApplicationStatus(
+                        x.previous_status) if x.previous_status else None,
                     new_status=ApplicationStatus(x.new_status) if x.new_status else None,
                     changed_fields=tuple(x.changed_fields or ()), origin=x.origin,
                 )
@@ -123,4 +131,5 @@ class ApplicationRepository:
 
 
 def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return value.replace(
+        tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)

@@ -40,7 +40,8 @@ def auth_client(database_engine):
     app.dependency_overrides.clear()
 
 
-def _register(client: TestClient, database_engine, email: str = "ana@example.com", verified: bool = True) -> None:
+def _register(client: TestClient, database_engine,
+              email: str = "ana@example.com", verified: bool = True) -> None:
     response = client.post(
         "/auth/register",
         json={
@@ -53,7 +54,9 @@ def _register(client: TestClient, database_engine, email: str = "ana@example.com
     assert response.status_code == 202
     if verified:
         with create_session_factory(database_engine)() as session:
-            user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+            user = session.scalar(
+                select(UserORM).where(
+                    UserORM.email_normalized == email.casefold()))
             if user is not None:
                 user.email_verified = True
                 session.commit()
@@ -66,7 +69,8 @@ def _login(client: TestClient, email: str = "ana@example.com"):
     )
 
 
-def test_register_normalizes_email_and_never_returns_password_hash(auth_client, database_engine) -> None:
+def test_register_normalizes_email_and_never_returns_password_hash(
+        auth_client, database_engine) -> None:
     response = auth_client.post(
         "/auth/register",
         json={
@@ -93,7 +97,8 @@ def test_register_normalizes_email_and_never_returns_password_hash(auth_client, 
         assert user.email_verified is False
 
 
-def test_duplicate_registration_reports_conflict_and_database_uniqueness(auth_client, database_engine) -> None:
+def test_duplicate_registration_reports_conflict_and_database_uniqueness(
+        auth_client, database_engine) -> None:
     _register(auth_client, database_engine)
     first = auth_client.post(
         "/auth/register",
@@ -160,11 +165,17 @@ def test_email_confirmation_required_for_login(auth_client, database_engine) -> 
         user.email_verified = True
         session.commit()
 
-    assert auth_client.post("/auth/login", json={"email": email, "password": password}).status_code == 200
+    assert auth_client.post(
+        "/auth/login",
+        json={
+            "email": email,
+            "password": password}).status_code == 200
 
 
-@pytest.mark.parametrize("email,password", [("ana@example.com", "senha-errada-123"), ("naoexiste@example.com", "senha-errada-123")])
-def test_login_failures_are_generic(auth_client, database_engine, email: str, password: str) -> None:
+@pytest.mark.parametrize("email,password", [("ana@example.com",
+                         "senha-errada-123"), ("naoexiste@example.com", "senha-errada-123")])
+def test_login_failures_are_generic(auth_client, database_engine,
+                                    email: str, password: str) -> None:
     _register(auth_client, database_engine)
     response = auth_client.post("/auth/login", json={"email": email, "password": password})
     assert response.status_code == 401
@@ -173,7 +184,8 @@ def test_login_failures_are_generic(auth_client, database_engine, email: str, pa
     assert "refresh_token" not in response.text
 
 
-def test_login_sets_http_only_cookies_and_authenticated_user_response(auth_client, database_engine) -> None:
+def test_login_sets_http_only_cookies_and_authenticated_user_response(
+        auth_client, database_engine) -> None:
     _register(auth_client, database_engine)
     response = _login(auth_client)
 
@@ -185,7 +197,8 @@ def test_login_sets_http_only_cookies_and_authenticated_user_response(auth_clien
     for cookie_name in ("access_token", "refresh_token"):
         cookie = response.cookies.get(cookie_name)
         assert cookie
-        header = next(value for value in response.headers.get_list("set-cookie") if value.startswith(cookie_name))
+        header = next(value for value in response.headers.get_list(
+            "set-cookie") if value.startswith(cookie_name))
         assert "httponly" in header.lower()
         assert "samesite=lax" in header.lower()
     csrf_header = next(
@@ -220,7 +233,8 @@ def test_production_cookie_configuration_sets_secure_flag(auth_client, database_
     assert all("samesite=strict" in cookie for cookie in auth_cookies)
 
 
-def test_refresh_rotates_tokens_and_replay_revokes_the_session(auth_client, database_engine) -> None:
+def test_refresh_rotates_tokens_and_replay_revokes_the_session(
+        auth_client, database_engine) -> None:
     _register(auth_client, database_engine)
     login = _login(auth_client)
     assert login.status_code == 200
@@ -264,7 +278,7 @@ def test_refresh_rotates_tokens_and_replay_revokes_the_session(auth_client, data
 
 def test_logout_revokes_session_and_csrf_is_required(auth_client, database_engine) -> None:
     _register(auth_client, database_engine)
-    login = _login(auth_client)
+    _login(auth_client)
     old_access = auth_client.cookies.get("access_token")
     csrf = auth_client.cookies.get("csrf_token")
     assert old_access and csrf

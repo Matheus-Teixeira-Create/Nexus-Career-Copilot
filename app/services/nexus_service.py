@@ -16,7 +16,6 @@ from app.models.nexus_activity import (
 )
 from app.models.application_draft import ApplicationDraft, DraftValidationError
 from app.models.professional_profile import ProfessionalProfile
-from app.models.search_criteria import SearchCriteria
 from app.providers.job_search import JobSearchProvider
 from app.repositories.nexus_activity_repository import NexusActivityRepository
 from app.repositories.application_draft_repository import ApplicationDraftRepository
@@ -66,7 +65,8 @@ class NexusService:
     def __init__(self, activity_repository: NexusActivityRepository | None = None) -> None:
         self.activities = activity_repository or NexusActivityRepository()
 
-    def readiness(self, session: Session, user_id: UUID, providers_enabled_count: int) -> NexusReadiness:
+    def readiness(self, session: Session, user_id: UUID,
+                  providers_enabled_count: int) -> NexusReadiness:
         counts = self.activities.readiness_counts(session, user_id)
         missing: list[NexusActivityReason] = []
         if not counts["profile_exists"]:
@@ -96,9 +96,13 @@ class NexusService:
                 result=NexusActivityResult.BLOCKED,
                 reason_code=NexusActivityReason.CRITERIA_MISSING, items_count=0,
             ))
-            return NexusSearchOutcome(None, NexusActivityResult.BLOCKED, NexusActivityReason.CRITERIA_MISSING)
+            return NexusSearchOutcome(None, NexusActivityResult.BLOCKED,
+                                      NexusActivityReason.CRITERIA_MISSING)
 
-        profile = ProfessionalProfileRepository().get_by_user_id(session, user_id) or ProfessionalProfile()
+        profile = (
+            ProfessionalProfileRepository().get_by_user_id(session, user_id)
+            or ProfessionalProfile()
+        )
         result = await JobSearchService(providers).search(session, criteria, profile)
         state = NexusActivityResult.SUCCESS
         reason = None
@@ -123,13 +127,18 @@ class NexusService:
         profile = ProfessionalProfileRepository().get_by_user_id(session, user_id)
         if profile is None:
             return NexusCompatibilityOutcome(None, NexusActivityReason.PROFILE_MISSING, True)
-        return NexusCompatibilityOutcome(CompatibilityService().evaluate(profile, vacancy), None, True)
+        return NexusCompatibilityOutcome(
+            CompatibilityService().evaluate(profile, vacancy), None, True)
 
     def prepare_draft(self, session: Session, user_id: UUID, vacancy_id: UUID) -> NexusDraftOutcome:
         vacancy = JobVacancyRepository().get_by_id(session, vacancy_id)
         if vacancy is None:
-            return NexusDraftOutcome(None, NexusActivityResult.FAILED, NexusActivityReason.VACANCY_NOT_FOUND, False)
-        profile = ProfessionalProfileRepository().get_by_user_id(session, user_id) or ProfessionalProfile()
+            return NexusDraftOutcome(None, NexusActivityResult.FAILED,
+                                     NexusActivityReason.VACANCY_NOT_FOUND, False)
+        profile = (
+            ProfessionalProfileRepository().get_by_user_id(session, user_id)
+            or ProfessionalProfile()
+        )
         criteria = SearchCriteriaRepository().get_by_user_id(session, user_id)
         repository = ApplicationDraftRepository()
         existing = repository.get_by_user_vacancy(session, user_id, vacancy_id)
@@ -148,14 +157,16 @@ class NexusService:
                 reason_code=NexusActivityReason.DRAFT_PREPARATION_FAILED,
                 vacancy_id=vacancy_id,
             ))
-            return NexusDraftOutcome(None, NexusActivityResult.FAILED, NexusActivityReason.DRAFT_PREPARATION_FAILED, True)
+            return NexusDraftOutcome(None, NexusActivityResult.FAILED,
+                                     NexusActivityReason.DRAFT_PREPARATION_FAILED, True)
         except (IntegrityError, StaleDataError):
             self.activities.add(session, NexusActivity(
                 user_id=user_id, activity_type=NexusActivityType.DRAFT_PREPARED,
                 result=NexusActivityResult.FAILED,
                 reason_code=NexusActivityReason.DRAFT_CONFLICT, vacancy_id=vacancy_id,
             ))
-            return NexusDraftOutcome(None, NexusActivityResult.FAILED, NexusActivityReason.DRAFT_CONFLICT, True)
+            return NexusDraftOutcome(None, NexusActivityResult.FAILED,
+                                     NexusActivityReason.DRAFT_CONFLICT, True)
 
         self.activities.add(session, NexusActivity(
             user_id=user_id, activity_type=NexusActivityType.DRAFT_PREPARED,

@@ -10,7 +10,6 @@ import logging
 import secrets
 from uuid import UUID
 
-import httpx
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -24,7 +23,6 @@ from app.db.models import (
     EmailVerificationTokenORM,
     NexusActivityORM,
     PasswordResetTokenORM,
-    RefreshTokenORM,
     SavedJobORM,
     SearchCriteriaORM,
     SocialIdentityORM,
@@ -36,13 +34,12 @@ from app.repositories.account_delete_request_repository import (
 from app.repositories.auth_session_repository import AuthSessionRepository
 from app.repositories.social_identity_repository import SocialIdentityRepository
 from app.repositories.user_repository import UserRepository
-from app.security.oauth_client import OAuthClient, OAuthProviderError, ProviderUser
+from app.security.oauth_client import OAuthClient, OAuthProviderError
 from app.security.oauth_state import (
     OAuthSessionData,
     build_oauth_session_data,
     code_challenge_from_verifier,
     decode_cookie,
-    encode_cookie,
 )
 from app.security.password_policy import PasswordPolicyError, validate_password
 from app.security.passwords import PasswordManager, get_password_manager
@@ -248,7 +245,6 @@ class AuthenticationService:
             phone_consent_at = datetime.now(UTC)
 
         user: UserORM | None = None
-        is_new = False
         try:
             with _write_transaction(self.session):
                 existing = self.users.get_by_normalized_email(self.session, normalized_email)
@@ -265,7 +261,6 @@ class AuthenticationService:
                         phone_consent_at=phone_consent_at,
                         phone_consent_version=PHONE_CONSENT_VERSION if phone_consent else None,
                     )
-                    is_new = True
                 else:
                     user = existing
                     # Invalida tokens de confirmação anteriores para este usuário.
@@ -466,9 +461,15 @@ class AuthenticationService:
                 if current.revoked_at is not None:
                     self.sessions.revoke_session(self.session, auth_session, now)
                     failure = InvalidRefreshTokenError("Sessão inválida.")
-                elif auth_session.revoked_at is not None or session_expiration <= now or token_expiration <= now:
+                elif (
+                    auth_session.revoked_at is not None
+                    or session_expiration <= now
+                    or token_expiration <= now
+                ):
                     failure = InvalidRefreshTokenError("Sessão inválida.")
-                elif not hmac.compare_digest(auth_session.csrf_token_hash, _token_hash(csrf_header or "")):
+                elif not hmac.compare_digest(
+                    auth_session.csrf_token_hash, _token_hash(csrf_header or "")
+                ):
                     failure = CsrfValidationError("Validação CSRF inválida.")
                 else:
                     refresh_expires_at = min(
@@ -483,7 +484,9 @@ class AuthenticationService:
                         refresh_expires_at,
                         _token_hash(new_csrf_token),
                     )
-                    access_token = self._token_manager().issue(auth_session.user_id, auth_session.id, now)
+                    access_token = self._token_manager().issue(
+                        auth_session.user_id, auth_session.id, now
+                    )
                     user = self.users.get_by_id(self.session, auth_session.user_id)
                     if user is None or not user.is_active:
                         self.sessions.revoke_session(self.session, auth_session, now)
@@ -582,7 +585,10 @@ class AuthenticationService:
             if _utc(token_record.expires_at) <= now:
                 return EmailVerificationResult(
                     status="expired",
-                    message="Este link de confirmação expirou. Solicite um novo cadastro ou reenvio.",
+                    message=(
+                        "Este link de confirmação expirou. "
+                        "Solicite um novo cadastro ou reenvio."
+                    ),
                 )
 
             user = self.users.get_by_id(self.session, token_record.user_id)

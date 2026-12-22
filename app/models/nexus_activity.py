@@ -53,7 +53,11 @@ class NexusActivity:
         if self.reason_code is not None:
             object.__setattr__(self, "reason_code", NexusActivityReason(self.reason_code))
         if self.items_count is not None and (
-            isinstance(self.items_count, bool) or not isinstance(self.items_count, int) or self.items_count < 0
+            isinstance(
+                self.items_count,
+                bool) or not isinstance(
+                self.items_count,
+                int) or self.items_count < 0
         ):
             raise ValueError("items_count deve ser um inteiro não negativo ou None.")
         if not isinstance(self.occurred_at, datetime) or self.occurred_at.tzinfo is None:

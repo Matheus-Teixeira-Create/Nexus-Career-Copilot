@@ -37,12 +37,15 @@ class UserORM(Base):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     email: Mapped[str | None] = mapped_column(String(320))
     email_normalized: Mapped[str | None] = mapped_column(String(320))
     password_hash: Mapped[str | None] = mapped_column(String(255))
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
-    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true())
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false())
     search_criteria: Mapped["SearchCriteriaORM | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True, uselist=False
     )
@@ -95,7 +98,8 @@ class EmailVerificationTokenORM(Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -117,7 +121,8 @@ class PasswordResetTokenORM(Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -132,7 +137,8 @@ class AuthSessionORM(Base):
     user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     csrf_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -157,7 +163,8 @@ class RefreshTokenORM(Base):
         Uuid(as_uuid=True), ForeignKey("auth_sessions.id", ondelete="CASCADE"), nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     replaced_by_id: Mapped[UUID | None] = mapped_column(
@@ -269,7 +276,9 @@ class ProfessionalSkillORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     category: Mapped[str] = mapped_column(String(30), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -283,7 +292,9 @@ class EducationORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     institution: Mapped[str] = mapped_column(String(200), nullable=False)
     degree: Mapped[str | None] = mapped_column(String(200))
@@ -301,7 +312,9 @@ class ExperienceORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     organization: Mapped[str] = mapped_column(String(200), nullable=False)
     role: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -320,7 +333,9 @@ class LanguageORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     proficiency: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -334,7 +349,9 @@ class ProjectORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -351,7 +368,9 @@ class CourseCertificationORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     issuer: Mapped[str | None] = mapped_column(String(200))
@@ -369,7 +388,9 @@ class ProfessionalLinkORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     label: Mapped[str] = mapped_column(String(100), nullable=False)
     url: Mapped[str] = mapped_column(String(1000), nullable=False)
@@ -470,7 +491,8 @@ class SavedJobORM(Base):
     vacancy_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="CASCADE"), nullable=False
     )
-    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    saved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
 
     user: Mapped[UserORM] = relationship(back_populates="saved_vacancies")
     vacancy: Mapped[JobVacancyORM] = relationship(back_populates="saved_by_users")
@@ -493,8 +515,14 @@ class ApplicationDraftORM(Base):
         Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="RESTRICT"), nullable=False
     )
     version: Mapped[int] = mapped_column(nullable=False, default=1, server_default=text("1"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(
+            timezone=True),
+        nullable=False,
+        default=_utc_now,
+        onupdate=_utc_now)
 
     user: Mapped[UserORM] = relationship(back_populates="application_drafts")
     vacancy: Mapped[JobVacancyORM] = relationship(back_populates="application_drafts")
@@ -523,7 +551,8 @@ class ApplicationDraftItemORM(Base):
     label: Mapped[str] = mapped_column(String(200), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sources: Mapped[list[str]] = mapped_column(JSON, nullable=False)
-    user_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    user_edited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"))
 
     draft: Mapped[ApplicationDraftORM] = relationship(back_populates="items")
 
@@ -541,7 +570,11 @@ class ApplicationDraftPendingORM(Base):
     )
     key: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
-    resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    resolved: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"))
 
     draft: Mapped[ApplicationDraftORM] = relationship(back_populates="pending")
 
@@ -590,8 +623,14 @@ class ApplicationORM(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     outcome: Mapped[str | None] = mapped_column(String(2000))
     version: Mapped[int] = mapped_column(nullable=False, default=1, server_default=text("1"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(
+            timezone=True),
+        nullable=False,
+        default=_utc_now,
+        onupdate=_utc_now)
 
     user: Mapped[UserORM] = relationship(back_populates="applications")
     vacancy: Mapped[JobVacancyORM] = relationship(back_populates="applications")
@@ -637,12 +676,17 @@ class ApplicationHistoryORM(Base):
     application_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
     )
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     event_type: Mapped[str] = mapped_column(String(30), nullable=False)
     previous_status: Mapped[str | None] = mapped_column(String(30))
     new_status: Mapped[str | None] = mapped_column(String(30))
     changed_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    origin: Mapped[str] = mapped_column(String(20), nullable=False, default="user", server_default="user")
+    origin: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="user",
+        server_default="user")
     application: Mapped[ApplicationORM] = relationship(back_populates="history")
 
 
@@ -652,16 +696,22 @@ class NexusActivityORM(Base):
     __tablename__ = "nexus_activities"
     __table_args__ = (
         Index("ix_nexus_activities_user_occurred", "user_id", "occurred_at"),
-        CheckConstraint("items_count IS NULL OR items_count >= 0", name="ck_nexus_activity_items_count_nonnegative"),
+        CheckConstraint(
+            "items_count IS NULL OR items_count >= 0",
+            name="ck_nexus_activity_items_count_nonnegative"),
         CheckConstraint(
             "activity_type IN ('job_search', 'compatibility_analysis', 'draft_prepared')",
             name="ck_nexus_activity_type",
         ),
-        CheckConstraint("result IN ('success', 'failed', 'blocked')", name="ck_nexus_activity_result"),
+        CheckConstraint(
+            "result IN ('success', 'failed', 'blocked')",
+            name="ck_nexus_activity_result"),
         CheckConstraint(
             "reason_code IS NULL OR reason_code IN "
-            "('no_providers_configured', 'profile_missing', 'criteria_missing', 'vacancy_not_found', "
-            "'providers_unavailable', 'partial_provider_failure', 'draft_preparation_failed', 'draft_conflict')",
+            "('no_providers_configured', 'profile_missing', 'criteria_missing', "
+            "'vacancy_not_found', "
+            "'providers_unavailable', 'partial_provider_failure', "
+            "'draft_preparation_failed', 'draft_conflict')",
             name="ck_nexus_activity_reason_code",
         ),
     )
@@ -670,7 +720,8 @@ class NexusActivityORM(Base):
     user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now)
     activity_type: Mapped[str] = mapped_column(String(40), nullable=False)
     result: Mapped[str] = mapped_column(String(20), nullable=False)
     reason_code: Mapped[str | None] = mapped_column(String(50))

@@ -233,7 +233,11 @@ class AuthenticationRateLimiter:
             RateLimitRule(f"{prefix}:ip:{client_ip}", ip_maximum, window),
         ]
         if account_maximum is not None:
-            rules.append(RateLimitRule(f"{prefix}:account:{account_digest}", account_maximum, window))
+            rules.append(
+                RateLimitRule(
+                    f"{prefix}:account:{account_digest}",
+                    account_maximum,
+                    window))
         return self.store.check_and_record(rules)
 
     def resolve_client_ip(self, client_ip: str, forwarded_for: str | None = None) -> str:

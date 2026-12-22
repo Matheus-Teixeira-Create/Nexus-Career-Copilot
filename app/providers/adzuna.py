@@ -23,7 +23,6 @@ from app.providers.job_search import (
     JobProviderUnavailable,
     ProviderCapabilities,
     ProviderRestrictions,
-    JobSearchProvider,
 )
 
 _logger = logging.getLogger(__name__)

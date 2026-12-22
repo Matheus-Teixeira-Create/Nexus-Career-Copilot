@@ -50,12 +50,13 @@ def test_vacancy_metadata_migration_is_additive_and_downgrade_preserves_legacy_r
             ).one()
             assert legacy.id == vacancy_id.hex
             assert legacy.title == "Vaga antiga"
-            assert "company" not in {item["name"] for item in inspect(connection).get_columns("job_vacancies")}
+            assert "company" not in {item["name"]
+                                     for item in inspect(connection).get_columns("job_vacancies")}
     finally:
         engine.dispose()
 
 
-def test_source_scoped_url_indexes_allow_distinct_providers_and_block_same_source_duplicates() -> None:
+def test_source_scoped_url_indexes_block_duplicates() -> None:
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     engine = create_database_engine(
         "sqlite+pysqlite:///:memory:",
@@ -64,7 +65,8 @@ def test_source_scoped_url_indexes_allow_distinct_providers_and_block_same_sourc
     )
     url = "https://jobs.example/shared"
 
-    def insert(connection, vacancy_id: str, provider_id: str | None, external_id: str | None) -> None:
+    def insert(connection, vacancy_id: str, provider_id: str |
+               None, external_id: str | None) -> None:
         connection.execute(
             text(
                 "INSERT INTO job_vacancies "

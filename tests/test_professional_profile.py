@@ -3,7 +3,6 @@ from datetime import date
 import pytest
 
 from app.models.professional_profile import (
-    CourseCertification,
     Education,
     Experience,
     Language,
@@ -52,7 +51,14 @@ def test_profile_converts_dates_and_enums_to_simple_values() -> None:
         lambda: ProfessionalProfile(languages=(Language("Inglês", "excelente"),)),
         lambda: ProfessionalProfile(links=(ProfessionalLink("GitHub", "javascript:alert(1)"),)),
         lambda: ProfessionalProfile(projects=(Project("Projeto", start_date="2024-02-31"),)),
-        lambda: ProfessionalProfile(education=(Education("Faculdade", "Bacharelado", start_date="2024-01-01", end_date="2020-01-01"),)),
+        lambda: ProfessionalProfile(
+            education=(
+                Education(
+                    "Faculdade",
+                    "Bacharelado",
+                    start_date="2024-01-01",
+                    end_date="2020-01-01"),
+            )),
         lambda: ProfessionalProfile(technical_skills="Python"),
     ],
 )
@@ -67,7 +73,9 @@ def test_profile_accepts_valid_nested_entries_and_urls() -> None:
             "education": [{"institution": "Unicamp", "start_date": date(2020, 1, 1)}],
             "experience": [{"organization": "Empresa", "role": "Dev", "is_current": True}],
             "projects": [{"name": "Projeto", "url": "https://github.com/exemplo"}],
-            "courses_certifications": [{"name": "Curso", "credential_url": "https://exemplo.com/cert"}],
+            "courses_certifications": [
+                {"name": "Curso", "credential_url": "https://exemplo.com/cert"}
+            ],
             "links": [{"label": "LinkedIn", "url": "https://linkedin.com/in/exemplo"}],
         }
     )
@@ -88,7 +96,10 @@ def test_service_updates_and_replaces_without_retaining_old_fields() -> None:
 
 def test_service_removes_a_list_item_or_single_field() -> None:
     service = ProfessionalProfileService(
-        ProfessionalProfile(technical_skills=("Python",), education=(Education("Unicamp"), Education("USP")))
+        ProfessionalProfile(
+            technical_skills=(
+                "Python",), education=(
+                Education("Unicamp"), Education("USP")))
     )
     service.remove("education", 0)
     service.remove("technical_skills")

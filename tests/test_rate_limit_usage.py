@@ -1,11 +1,8 @@
 """Testes de limite de uso por usuário em buscas de vagas e rascunhos."""
 
-from datetime import datetime, timezone
 from uuid import uuid4
 
 import secrets
-import pytest
-from fastapi import HTTPException, status
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.pool import StaticPool
@@ -16,7 +13,6 @@ from app.db.models import UserORM
 from app.db.session import create_database_engine, create_session_factory
 from app.main import create_app
 from app.security.rate_limiting import (
-    RateLimitRule,
     SqlAlchemyRateLimitStore,
     UsageRateLimiter,
     UsageRateLimitPolicy,
@@ -111,7 +107,9 @@ class TestUsageEndpoints:
             },
         )
         with create_session_factory(engine)() as session:
-            user = session.scalar(select(UserORM).where(UserORM.email_normalized == email.casefold()))
+            user = session.scalar(
+                select(UserORM).where(
+                    UserORM.email_normalized == email.casefold()))
             if user is not None:
                 user.email_verified = True
                 session.commit()

@@ -1,7 +1,6 @@
 """Testes de confirmação de e-mail (Issue #35 Parte A)."""
 
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
 
 import hashlib
 import secrets
@@ -45,7 +44,11 @@ def _make_app(database_engine):
 def _register(client, email="ana@example.com", password="Uma-senha-forte-123"):
     return client.post(
         "/auth/register",
-        json={"email": email, "password": password, "full_name": "Ana Silva", "display_name": "Ana"},
+        json={
+            "email": email,
+            "password": password,
+            "full_name": "Ana Silva",
+            "display_name": "Ana"},
     )
 
 
@@ -138,6 +141,7 @@ def test_resend_verification_always_202(database_engine):
             json={"email": "ana@example.com"},
         )
         assert response.status_code == 202
+
 
 def test_verify_email_valid_token_service(database_engine):
     from app.services.authentication_service import AuthenticationService
@@ -294,6 +298,7 @@ def test_resend_verification_invalidates_previous_tokens(database_engine):
         assert len(unused_tokens) == 1
         assert len(tokens) == 3
 
+
 def _link_from_console(capsys):
     captured = capsys.readouterr()
     for line in captured.out.splitlines():
@@ -385,8 +390,12 @@ def test_marca_contas_existentes_como_verificadas_upgrade_downgrade():
             # Vai até a revisao ANTES da migration de marcacao
             command.upgrade(config, "f4a7b2c9d1e0")
             connection.execute(
-                text("INSERT INTO users (id, created_at, email, email_normalized, password_hash, is_active, email_verified) "
-                     "VALUES (:id, :created_at, :email, :email_normalized, :password_hash, :is_active, :email_verified)"),
+                text(
+                    "INSERT INTO users (id, created_at, email, email_normalized, password_hash, "
+                    "is_active, email_verified) "
+                    "VALUES (:id, :created_at, :email, :email_normalized, "
+                    ":password_hash, :is_active, :email_verified)"
+                ),
                 {
                     "id": uuid4().hex,
                     "created_at": "2026-01-01 00:00:00.000000",

@@ -2,7 +2,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import inspect, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -294,7 +294,9 @@ def test_transaction_rollback_removes_user_and_all_related_records(database_engi
         with Session(database_engine) as session:
             with session.begin():
                 session.add(UserORM(id=user_id))
-                SearchCriteriaRepository().save(session, user_id, SearchCriteria(skills=("Python",)))
+                SearchCriteriaRepository().save(
+                    session, user_id, SearchCriteria(skills=("Python",))
+                )
                 raise RuntimeError("forçar rollback")
     with Session(database_engine) as verification:
         assert verification.get(UserORM, user_id) is None
@@ -314,9 +316,13 @@ def test_optimistic_versioning_rejects_stale_personal_data_write(resource, tmp_p
             setup.flush()
             user_id = user.id
             if resource == "criteria":
-                SearchCriteriaRepository().save(setup, user_id, SearchCriteria(desired_title="Original"))
+                SearchCriteriaRepository().save(
+                    setup, user_id, SearchCriteria(desired_title="Original")
+                )
             else:
-                ProfessionalProfileRepository().save(setup, user_id, ProfessionalProfile(name="Original"))
+                ProfessionalProfileRepository().save(
+                    setup, user_id, ProfessionalProfile(name="Original")
+                )
 
         with factory() as first, factory() as stale:
             if resource == "criteria":

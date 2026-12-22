@@ -196,7 +196,12 @@ class JobSearchService:
         """Consulta detalhes somente em um provedor injetado com essa capacidade."""
         normalized_id = provider_id.strip().casefold()
         provider = next(
-            (item for item in self.providers if item.provider_id.strip().casefold() == normalized_id),
+            (
+                item
+                for item in self.providers
+                if item.provider_id.strip().casefold()
+                == normalized_id
+            ),
             None,
         )
         if provider is None:
@@ -273,7 +278,8 @@ class JobSearchService:
                 for item in vacancy.requirements
                 if item.category.value == "competencia"
             }
-            if requirement_names and not any(normalize(skill) in requirement_names for skill in criteria.skills):
+            if requirement_names and not any(
+                    normalize(skill) in requirement_names for skill in criteria.skills):
                 return False
         return True
 

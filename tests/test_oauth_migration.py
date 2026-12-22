@@ -23,8 +23,22 @@ def test_social_identity_migration_upgrade_and_downgrade() -> None:
             command.upgrade(config, "b3c4d5e6f7g8")
             tables_before = set(inspect(connection).get_table_names())
             assert "users" in tables_before
-            connection.execute(text("INSERT INTO users (id, email, email_normalized, password_hash, email_verified, full_name, display_name, is_active, created_at) VALUES (:id, :email, :email, :ph, 1, :fn, :dn, 1, :now)"),
-                               {"id": "00000000-0000-0000-0000-000000000001", "email": "usuario@exemplo.com", "ph": "hash", "fn": "Usuario", "dn": "Usuario", "now": "2026-01-01T00:00:00Z"})
+            connection.execute(
+                text(
+                    "INSERT INTO users (id, email, email_normalized, "
+                    "password_hash, email_verified, "
+                    "full_name, display_name, is_active, created_at) "
+                    "VALUES (:id, :email, :email, :ph, 1, :fn, :dn, 1, :now)"
+                ),
+                {
+                    "id": "00000000-0000-0000-0000-000000000001",
+                    "email": "usuario@exemplo.com",
+                    "ph": "hash",
+                    "fn": "Usuario",
+                    "dn": "Usuario",
+                    "now": "2026-01-01T00:00:00Z",
+                },
+            )
 
             # Upgrade para n5o6p7q8r9s0
             command.upgrade(config, "n5o6p7q8r9s0")

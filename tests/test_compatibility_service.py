@@ -108,7 +108,16 @@ def test_datetime_is_rejected_for_as_of_instead_of_causing_date_comparison_error
 
 def test_date_is_accepted_for_as_of() -> None:
     profile = ProfessionalProfile(
-        experience=(Experience("Exemplo Ltda.", "Desenvolvedor", date(2020, 1, 1), is_current=True),)
+        experience=(
+            Experience(
+                "Exemplo Ltda.",
+                "Desenvolvedor",
+                date(
+                    2020,
+                    1,
+                    1),
+                is_current=True),
+        )
     )
     vacancy = JobVacancy(
         "Desenvolvedor",
@@ -140,7 +149,8 @@ def test_experience_is_matched_by_role_and_summed_without_overlapping_periods() 
         requirements=(JobRequirement("experiencia", "Python", minimum_years=2.9),),
     )
 
-    assessment = CompatibilityService().evaluate(profile, vacancy, as_of=date(2024, 1, 1)).assessments[0]
+    assessment = CompatibilityService().evaluate(
+        profile, vacancy, as_of=date(2024, 1, 1)).assessments[0]
 
     assert assessment.status is AssessmentStatus.MET
     assert len(assessment.evidence) == 2
@@ -168,7 +178,8 @@ def test_experience_with_known_shorter_duration_does_not_meet_minimum() -> None:
         requirements=(JobRequirement("experiencia", "Python", minimum_years=2),),
     )
 
-    assessment = CompatibilityService().evaluate(profile, vacancy, as_of=date(2025, 1, 1)).assessments[0]
+    assessment = CompatibilityService().evaluate(
+        profile, vacancy, as_of=date(2025, 1, 1)).assessments[0]
     assert assessment.status is AssessmentStatus.NOT_MET
 
 

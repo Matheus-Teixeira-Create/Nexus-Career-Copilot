@@ -67,12 +67,15 @@ class NexusActivityRepository:
         )
         if value is None:
             return None
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return value.replace(
+            tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
     @staticmethod
     def readiness_counts(session: Session, user_id: UUID) -> dict[str, int | bool]:
         profile_exists = session.scalar(
-            select(ProfessionalProfileORM.id).where(ProfessionalProfileORM.user_id == user_id).limit(1)
+            select(
+                ProfessionalProfileORM.id).where(
+                ProfessionalProfileORM.user_id == user_id).limit(1)
         ) is not None
         criteria_exists = session.scalar(
             select(SearchCriteriaORM.id).where(SearchCriteriaORM.user_id == user_id).limit(1)
@@ -88,7 +91,9 @@ class NexusActivityRepository:
                 select(func.count()).select_from(SavedJobORM).where(SavedJobORM.user_id == user_id)
             ),
             "drafts_count": count(
-                select(func.count()).select_from(ApplicationDraftORM).where(ApplicationDraftORM.user_id == user_id)
+                select(
+                    func.count()).select_from(ApplicationDraftORM).where(
+                    ApplicationDraftORM.user_id == user_id)
             ),
             "active_applications_count": count(
                 select(func.count()).select_from(ApplicationORM)

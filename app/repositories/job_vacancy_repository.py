@@ -80,16 +80,27 @@ class JobVacancyRepository:
             original = getattr(error, "orig", None)
             message = str(original or "").casefold()
             sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
-            constraint = str(getattr(getattr(original, "diag", None), "constraint_name", "")).casefold()
+            constraint = str(
+                getattr(
+                    getattr(
+                        original,
+                        "diag",
+                        None),
+                    "constraint_name",
+                    "")).casefold()
             is_restricted_reference = (
                 "foreign key constraint failed" in message
-                or (sqlstate == "23503" and any(name in constraint for name in ("application_drafts", "applications")))
+                or (
+                    sqlstate == "23503"
+                    and any(name in constraint for name in ("application_drafts", "applications"))
+                )
             )
             if not is_restricted_reference:
                 raise
             session.rollback()
             raise VacancyHasApplicationDraftsError(
-                "A vaga não pode ser excluída enquanto houver rascunhos de candidatura ou candidaturas vinculados."
+                ("A vaga não pode ser excluída enquanto houver rascunhos de "
+                 "candidatura ou candidaturas vinculados.")
             ) from None
         return True
 
@@ -215,7 +226,9 @@ class JobVacancyRepository:
                 category=item.category.value,
                 description=item.description,
                 importance=item.importance.value,
-                minimum_proficiency=item.minimum_proficiency.value if item.minimum_proficiency else None,
+                minimum_proficiency=(
+                    item.minimum_proficiency.value if item.minimum_proficiency else None
+                ),
                 minimum_years=item.minimum_years,
                 position=index,
             )

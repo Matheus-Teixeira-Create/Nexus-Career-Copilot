@@ -12,7 +12,6 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.db.base import Base
 from app.db.models import UserORM
 from app.db.session import create_database_engine, create_session_factory
-from app.models.application import ApplicationStatus
 from app.models.job_vacancy import JobVacancy
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.job_vacancy_repository import JobVacancyRepository
@@ -47,7 +46,8 @@ def postgresql_application_factory():
         engine.dispose()
 
 
-def test_postgresql_rejects_concurrent_active_duplicate_applications(postgresql_application_factory) -> None:
+def test_postgresql_rejects_concurrent_active_duplicate_applications(
+        postgresql_application_factory) -> None:
     factory = postgresql_application_factory
     user_id = uuid4()
     with factory.begin() as setup:
@@ -58,7 +58,9 @@ def test_postgresql_rejects_concurrent_active_duplicate_applications(postgresql_
 
     def create() -> str:
         with factory() as session:
-            domain = ApplicationService().create(user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy)
+            domain = ApplicationService().create(
+                user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy
+            )
             barrier.wait(timeout=15)
             try:
                 ApplicationRepository().create(session, domain)
@@ -73,14 +75,17 @@ def test_postgresql_rejects_concurrent_active_duplicate_applications(postgresql_
     assert sorted(results) == ["conflito", "criada"]
 
 
-def test_postgresql_rejects_stale_concurrent_application_updates(postgresql_application_factory) -> None:
+def test_postgresql_rejects_stale_concurrent_application_updates(
+        postgresql_application_factory) -> None:
     factory = postgresql_application_factory
     user_id = uuid4()
     with factory.begin() as setup:
         setup.add(UserORM(id=user_id))
         vacancy_id = JobVacancyRepository().create(setup, JobVacancy("Vaga versão"))
         vacancy = JobVacancyRepository().get_by_id(setup, vacancy_id)
-        initial = ApplicationService().create(user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy)
+        initial = ApplicationService().create(
+            user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy
+        )
         app = ApplicationRepository().create(setup, initial)
         application_id = app.id
         app_version = app.version

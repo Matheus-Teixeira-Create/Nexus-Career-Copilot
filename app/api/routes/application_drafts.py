@@ -46,7 +46,12 @@ def _response(draft: ApplicationDraft) -> ApplicationDraftResponse:
             for item in draft.items
         ],
         pending=[
-            {"id": item.id, "key": item.key, "description": item.description, "resolved": item.resolved}
+            {
+                "id": item.id,
+                "key": item.key,
+                "description": item.description,
+                "resolved": item.resolved,
+            }
             for item in draft.pending
         ],
     )
@@ -82,7 +87,10 @@ def create_or_regenerate_draft(
     vacancy = JobVacancyRepository().get_by_id(session, payload.vacancy_id)
     if vacancy is None:
         raise HTTPException(status_code=404, detail="Vaga não encontrada.")
-    profile = ProfessionalProfileRepository().get_by_user_id(session, user_id) or ProfessionalProfile()
+    profile = (
+        ProfessionalProfileRepository().get_by_user_id(session, user_id)
+        or ProfessionalProfile()
+    )
     criteria = SearchCriteriaRepository().get_by_user_id(session, user_id)
     repository = ApplicationDraftRepository()
     existing = repository.get_by_user_vacancy(session, user_id, payload.vacancy_id)
@@ -93,10 +101,15 @@ def create_or_regenerate_draft(
         saved = repository.save(session, generated.draft)
     except DraftFactValidationError:
         session.rollback()
-        raise HTTPException(status_code=422, detail="Não foi possível validar as origens do rascunho.") from None
+        raise HTTPException(
+            status_code=422,
+            detail="Não foi possível validar as origens do rascunho.") from None
     except (IntegrityError, StaleDataError):
         session.rollback()
-        raise HTTPException(status_code=409, detail="O rascunho foi alterado simultaneamente. Recarregue e tente novamente.") from None
+        raise HTTPException(
+            status_code=409,
+            detail=("O rascunho foi alterado simultaneamente. "
+                    "Recarregue e tente novamente.")) from None
     return _response(saved)
 
 
@@ -105,7 +118,8 @@ def list_application_drafts(
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
 ) -> list[ApplicationDraftResponse]:
-    return [_response(draft) for draft in ApplicationDraftRepository().list_by_user(session, principal.user.id)]
+    return [_response(draft) for draft in ApplicationDraftRepository(
+    ).list_by_user(session, principal.user.id)]
 
 
 @router.get("/{draft_id}", response_model=ApplicationDraftResponse)
@@ -142,11 +156,18 @@ def patch_application_draft(
     except DraftValidationError:
         session.rollback()
         if current.version != payload.expected_version:
-            raise HTTPException(status_code=409, detail="O rascunho foi alterado. Recarregue antes de editar.") from None
-        raise HTTPException(status_code=422, detail="A edição não corresponde a este rascunho.") from None
+            raise HTTPException(
+                status_code=409,
+                detail="O rascunho foi alterado. Recarregue antes de editar.") from None
+        raise HTTPException(
+            status_code=422,
+            detail="A edição não corresponde a este rascunho.") from None
     except (IntegrityError, StaleDataError):
         session.rollback()
-        raise HTTPException(status_code=409, detail="O rascunho foi alterado simultaneamente. Recarregue e tente novamente.") from None
+        raise HTTPException(
+            status_code=409,
+            detail=("O rascunho foi alterado simultaneamente. "
+                    "Recarregue e tente novamente.")) from None
     return _response(saved)
 
 

@@ -93,7 +93,8 @@ def _register_login(client: TestClient, email: str, factory) -> dict[str, str]:
     assert client.post(
         "/auth/login", json={"email": email, "password": "Uma-senha-forte-123"}
     ).status_code == 200
-    return {name: client.cookies.get(name) for name in ("access_token", "refresh_token", "csrf_token")}
+    return {name: client.cookies.get(name) for name in (
+        "access_token", "refresh_token", "csrf_token")}
 
 
 def _set_user(client: TestClient, credentials: dict[str, str]) -> None:
@@ -106,7 +107,8 @@ def _csrf(credentials: dict[str, str]) -> dict[str, str]:
     return {"X-CSRF-Token": credentials["csrf_token"]}
 
 
-def _save_personal_inputs(factory, user_id: UUID, criteria: SearchCriteria, profile: ProfessionalProfile) -> None:
+def _save_personal_inputs(factory, user_id: UUID, criteria: SearchCriteria,
+                          profile: ProfessionalProfile) -> None:
     with factory.begin() as session:
         SearchCriteriaRepository().save(session, user_id, criteria)
         ProfessionalProfileRepository().save(session, user_id, profile)
@@ -159,7 +161,12 @@ def test_no_source_is_explicit_and_never_fabricates_results(database_engine) -> 
     credentials = _register_login(client, "ana@example.com", factory)
     _set_user(client, credentials)
     user_id = UUID(client.get("/auth/me").json()["id"])
-    _save_personal_inputs(factory, user_id, SearchCriteria(desired_title="Analista"), ProfessionalProfile())
+    _save_personal_inputs(
+        factory,
+        user_id,
+        SearchCriteria(
+            desired_title="Analista"),
+        ProfessionalProfile())
 
     response = client.post("/me/job-search", headers=_csrf(credentials))
 

@@ -51,7 +51,8 @@ def postgresql_session_factory():
 
 
 @pytest.mark.parametrize("resource", ["criteria", "profile"])
-def test_postgresql_rejects_simultaneous_personal_data_updates(postgresql_session_factory, resource) -> None:
+def test_postgresql_rejects_simultaneous_personal_data_updates(
+        postgresql_session_factory, resource) -> None:
     factory = postgresql_session_factory
     with factory.begin() as setup:
         user = UserORM()
@@ -59,9 +60,13 @@ def test_postgresql_rejects_simultaneous_personal_data_updates(postgresql_sessio
         setup.flush()
         user_id = user.id
         if resource == "criteria":
-            SearchCriteriaRepository().save(setup, user_id, SearchCriteria(desired_title="Original"))
+            SearchCriteriaRepository().save(
+                setup, user_id, SearchCriteria(desired_title="Original")
+            )
         else:
-            ProfessionalProfileRepository().save(setup, user_id, ProfessionalProfile(name="Original"))
+            ProfessionalProfileRepository().save(
+                setup, user_id, ProfessionalProfile(name="Original")
+            )
 
     barrier = Barrier(2)
 
@@ -98,7 +103,8 @@ def test_postgresql_rejects_simultaneous_personal_data_updates(postgresql_sessio
 
 
 @pytest.mark.parametrize("resource", ["criteria", "profile"])
-def test_postgresql_maps_simultaneous_creation_to_one_winner(postgresql_session_factory, resource) -> None:
+def test_postgresql_maps_simultaneous_creation_to_one_winner(
+        postgresql_session_factory, resource) -> None:
     factory = postgresql_session_factory
     with factory.begin() as setup:
         user = UserORM()

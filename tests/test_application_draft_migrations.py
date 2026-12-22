@@ -28,7 +28,10 @@ def test_application_draft_migration_upgrade_downgrade_upgrade_sqlite_memory() -
             }.issubset(set(inspect(connection).get_table_names()))
             command.downgrade(config, "9c6d7e2f40a1")
             tables = set(inspect(connection).get_table_names())
-            assert not {"application_drafts", "application_draft_items", "application_draft_pending"} & tables
+            assert not {
+                "application_drafts",
+                "application_draft_items",
+                "application_draft_pending"} & tables
             command.upgrade(config, "head")
             assert {
                 "application_drafts", "application_draft_items", "application_draft_pending"
@@ -74,7 +77,8 @@ def test_downgrade_refuses_to_drop_existing_personal_drafts() -> None:
             connection.commit()
             with pytest.raises(RuntimeError, match="Downgrade bloqueado"):
                 command.downgrade(config, "9c6d7e2f40a1")
-            assert connection.execute(text("SELECT COUNT(*) FROM application_drafts")).scalar_one() == 1
+            assert connection.execute(
+                text("SELECT COUNT(*) FROM application_drafts")).scalar_one() == 1
             assert "application_drafts" in inspect(connection).get_table_names()
     finally:
         engine.dispose()

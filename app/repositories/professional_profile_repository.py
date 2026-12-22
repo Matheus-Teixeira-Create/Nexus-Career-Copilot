@@ -91,7 +91,9 @@ class ProfessionalProfileRepository:
         ]
         row.education = [
             EducationORM(
-                institution=item.institution, degree=item.degree, field_of_study=item.field_of_study,
+                institution=item.institution,
+                degree=item.degree,
+                field_of_study=item.field_of_study,
                 start_date=item.start_date, end_date=item.end_date, description=item.description,
                 position=index,
             )
@@ -156,15 +158,21 @@ class ProfessionalProfileRepository:
             technologies=tuple(groups["technology"]),
             education=tuple(
                 Education(
-                    institution=item.institution, degree=item.degree, field_of_study=item.field_of_study,
-                    start_date=item.start_date, end_date=item.end_date, description=item.description,
+                    institution=item.institution,
+                    degree=item.degree,
+                    field_of_study=item.field_of_study,
+                    start_date=item.start_date,
+                    end_date=item.end_date,
+                    description=item.description,
                 )
                 for item in row.education
             ),
             experience=tuple(
                 Experience(
                     organization=item.organization, role=item.role, start_date=item.start_date,
-                    end_date=item.end_date, description=item.description, is_current=item.is_current,
+                    end_date=item.end_date,
+                    description=item.description,
+                    is_current=item.is_current,
                 )
                 for item in row.experiences
             ),

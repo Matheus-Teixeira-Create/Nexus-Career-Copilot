@@ -62,7 +62,8 @@ def _normalize_work_mode(value: WorkMode | str | None) -> WorkMode | None:
     try:
         return aliases[text]
     except KeyError:
-        raise CriteriaValidationError("modalidade deve ser remoto, presencial ou híbrido.") from None
+        raise CriteriaValidationError(
+            "modalidade deve ser remoto, presencial ou híbrido.") from None
 
 
 @dataclass(frozen=True, slots=True)

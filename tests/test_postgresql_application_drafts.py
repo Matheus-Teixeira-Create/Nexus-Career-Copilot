@@ -91,7 +91,8 @@ def test_postgresql_rejects_stale_simultaneous_draft_updates(postgresql_draft_fa
     assert sorted(outcomes) == ["conflito", "salvo"]
 
 
-def test_postgresql_unique_user_vacancy_rejects_concurrent_draft_creation(postgresql_draft_factory) -> None:
+def test_postgresql_unique_user_vacancy_rejects_concurrent_draft_creation(
+        postgresql_draft_factory) -> None:
     factory = postgresql_draft_factory
     user_id = uuid4()
     with factory.begin() as setup:
@@ -102,7 +103,10 @@ def test_postgresql_unique_user_vacancy_rejects_concurrent_draft_creation(postgr
 
     def create() -> str:
         with factory() as session:
-            assert ApplicationDraftRepository().get_by_user_vacancy(session, user_id, vacancy_id) is None
+            assert (
+                ApplicationDraftRepository().get_by_user_vacancy(session, user_id, vacancy_id)
+                is None
+            )
             barrier.wait(timeout=15)
             try:
                 ApplicationDraftRepository().save(
@@ -110,7 +114,8 @@ def test_postgresql_unique_user_vacancy_rejects_concurrent_draft_creation(postgr
                     ApplicationDraft(
                         user_id=user_id,
                         vacancy_id=vacancy_id,
-                        items=(DraftItem("answer", 0, "Localização", "Campinas", ("profile.location",)),),
+                        items=(DraftItem("answer", 0, "Localização",
+                               "Campinas", ("profile.location",)),),
                     ),
                 )
                 session.commit()
