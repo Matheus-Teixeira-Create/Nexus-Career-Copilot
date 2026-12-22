@@ -461,7 +461,11 @@ class AuthenticationService:
                 if current.revoked_at is not None:
                     self.sessions.revoke_session(self.session, auth_session, now)
                     failure = InvalidRefreshTokenError("Sessão inválida.")
-                elif auth_session.revoked_at is not None or session_expiration <= now or token_expiration <= now:
+                elif (
+                    auth_session.revoked_at is not None
+                    or session_expiration <= now
+                    or token_expiration <= now
+                ):
                     failure = InvalidRefreshTokenError("Sessão inválida.")
                 elif not hmac.compare_digest(auth_session.csrf_token_hash, _token_hash(csrf_header or "")):
                     failure = CsrfValidationError("Validação CSRF inválida.")
@@ -478,7 +482,9 @@ class AuthenticationService:
                         refresh_expires_at,
                         _token_hash(new_csrf_token),
                     )
-                    access_token = self._token_manager().issue(auth_session.user_id, auth_session.id, now)
+                    access_token = self._token_manager().issue(
+                        auth_session.user_id, auth_session.id, now
+                    )
                     user = self.users.get_by_id(self.session, auth_session.user_id)
                     if user is None or not user.is_active:
                         self.sessions.revoke_session(self.session, auth_session, now)
@@ -577,7 +583,10 @@ class AuthenticationService:
             if _utc(token_record.expires_at) <= now:
                 return EmailVerificationResult(
                     status="expired",
-                    message="Este link de confirmação expirou. Solicite um novo cadastro ou reenvio.",
+                    message=(
+                        "Este link de confirmação expirou. "
+                        "Solicite um novo cadastro ou reenvio."
+                    ),
                 )
 
             user = self.users.get_by_id(self.session, token_record.user_id)

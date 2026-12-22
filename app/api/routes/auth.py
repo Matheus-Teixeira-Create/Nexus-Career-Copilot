@@ -299,7 +299,11 @@ def validate_reset_token(
     """
     _enforce_rate_limit(request, "password_reset", "")
     status_result = service.validate_password_reset_token(token)
-    status_code = status.HTTP_200_OK if status_result.status == "valid" else status.HTTP_400_BAD_REQUEST
+    status_code = (
+        status.HTTP_200_OK
+        if status_result.status == "valid"
+        else status.HTTP_400_BAD_REQUEST
+    )
     return JSONResponse(
         status_code=status_code,
         content={"status": status_result.status, "message": status_result.message},
@@ -510,7 +514,10 @@ def oauth_delete_request(
             type(Exception).__name__,
         )
     return GenericMessageResponse(
-        message="Se a conta estiver sem senha, você receberá um link de confirmação de exclusão por e-mail."
+        message=(
+            "Se a conta estiver sem senha, você receberá um link de "
+            "confirmação de exclusão por e-mail."
+        )
     )
 
 

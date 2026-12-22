@@ -578,9 +578,9 @@ class TestOAuthDelete:
 class TestAuthNoPassword:
     def test_login_senha_conta_sem_senha_recusa(self, svc, session):
         from app.services.authentication_service import InvalidCredentialsError
-        user = svc.users.create(session, "nosenha2@exemplo.com", "nosenha2@exemplo.com",
-                                None, email_verified=True,
-                                full_name="NS", display_name="NS")
+        svc.users.create(session, "nosenha2@exemplo.com", "nosenha2@exemplo.com",
+                         None, email_verified=True,
+                         full_name="NS", display_name="NS")
         session.flush()
         with pytest.raises(InvalidCredentialsError):
             svc.login("nosenha2@exemplo.com", "qualquer-senha")
