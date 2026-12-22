@@ -109,6 +109,12 @@ class Settings:
     log_level: str = "INFO"
     ai_provider: str | None = None
     ai_api_key: str | None = field(default=None, repr=False)
+    ai_free_providers: str = "openrouter"
+    ai_daily_message_limit: int = 20
+    ai_daily_evaluation_limit: int = 10
+    ai_global_limit: int = 100
+    ai_cache_enabled: bool = True
+    ai_cache_ttl_seconds: int = 3600
     nexus_client_id: str | None = None
     nexus_client_secret: str | None = field(default=None, repr=False)
     nexus_redirect_uri: str | None = None
@@ -222,6 +228,13 @@ class Settings:
             log_level=log_level,
             ai_provider=optional_value("AI_PROVIDER"),
             ai_api_key=optional_value("AI_API_KEY"),
+            ai_free_providers=optional_value("AI_FREE_PROVIDERS") or "openrouter",
+            ai_daily_message_limit=positive_integer("AI_DAILY_MESSAGE_LIMIT", 20),
+            ai_daily_evaluation_limit=positive_integer("AI_DAILY_EVALUATION_LIMIT", 10),
+            ai_global_limit=positive_integer("AI_GLOBAL_LIMIT", 100),
+            ai_cache_enabled=(optional_value("AI_CACHE_ENABLED") or "true").casefold()
+            in {"true", "1", "yes"},
+            ai_cache_ttl_seconds=positive_integer("AI_CACHE_TTL_SECONDS", 3600),
             nexus_client_id=optional_value("NEXUS_CLIENT_ID"),
             nexus_client_secret=optional_value("NEXUS_CLIENT_SECRET"),
             nexus_redirect_uri=optional_value("NEXUS_REDIRECT_URI"),
