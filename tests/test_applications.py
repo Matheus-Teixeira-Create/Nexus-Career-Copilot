@@ -25,7 +25,11 @@ from app.repositories.application_draft_repository import ApplicationDraftReposi
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.job_vacancy_repository import JobVacancyRepository
 from app.repositories.professional_profile_repository import ProfessionalProfileRepository
-from app.services.application_service import ApplicationConflictError, ApplicationService, TRANSITIONS
+from app.services.application_service import (
+    ApplicationConflictError,
+    ApplicationService,
+    TRANSITIONS,
+)
 from config.settings import Settings
 
 
@@ -163,7 +167,9 @@ def _csrf(credentials: dict[str, str]) -> dict[str, str]:
 
 def _seed_vacancy(factory) -> UUID:
     with factory() as session:
-        vacancy_id = JobVacancyRepository().create(session, JobVacancy("Desenvolvedora", company="Empresa XPTO"))
+        vacancy_id = JobVacancyRepository().create(
+            session, JobVacancy("Desenvolvedora", company="Empresa XPTO")
+        )
         session.commit()
     return vacancy_id
 
@@ -176,13 +182,19 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
     _use(client, alice)
     assert client.post("/me/applications", json={"vacancy_id": str(vacancy_id)}).status_code == 403
     assert client.post(
-        "/me/applications", json={"vacancy_id": str(vacancy_id), "user_id": str(uuid4())}, headers=_csrf(alice)
+        "/me/applications",
+        json={"vacancy_id": str(vacancy_id), "user_id": str(uuid4())},
+        headers=_csrf(alice),
     ).status_code == 422
     assert client.post(
-        "/me/applications", json={"vacancy_id": str(vacancy_id), "status": "submitted"}, headers=_csrf(alice)
+        "/me/applications",
+        json={"vacancy_id": str(vacancy_id), "status": "submitted"},
+        headers=_csrf(alice),
     ).status_code == 422
     assert client.post(
-        "/me/applications", json={"vacancy_id": str(vacancy_id)}, headers={"X-CSRF-Token": "token-invalido"}
+        "/me/applications",
+        json={"vacancy_id": str(vacancy_id)},
+        headers={"X-CSRF-Token": "token-invalido"},
     ).status_code == 403
     with factory() as session:
         user = session.scalar(
@@ -213,19 +225,25 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
     bob = _credentials(client, "bob-apps@example.com", factory)
     _use(client, bob)
     foreign_draft = client.post(
-        "/me/applications", json={"vacancy_id": str(vacancy_id), "draft_id": str(draft_id)}, headers=_csrf(bob)
+        "/me/applications",
+        json={"vacancy_id": str(vacancy_id), "draft_id": str(draft_id)},
+        headers=_csrf(bob),
     )
     assert foreign_draft.status_code == 404
     assert client.get(f"/me/applications/{first['id']}").status_code == 404
     assert client.patch(
-        f"/me/applications/{first['id']}", json={"version": first["version"], "notes": "INVASAO"}, headers=_csrf(bob)
+        f"/me/applications/{first['id']}",
+        json={"version": first["version"], "notes": "INVASAO"},
+        headers=_csrf(bob),
     ).status_code == 404
     assert client.post(
         f"/me/applications/{first['id']}/status",
         json={"version": first["version"], "status": "cancelled"}, headers=_csrf(bob),
     ).status_code == 404
     assert client.post(
-        f"/me/applications/{first['id']}/cancel", json={"version": first["version"]}, headers=_csrf(bob)
+        f"/me/applications/{first['id']}/cancel",
+        json={"version": first["version"]},
+        headers=_csrf(bob),
     ).status_code == 404
     assert client.get("/me/applications", params={"user_id": first["id"]}).json()["items"] == []
 
@@ -251,7 +269,8 @@ def test_api_csrf_isolation_snapshot_history_and_strict_payload(application_clie
     before = len(first["history"])
     edited = client.patch(
         f"/me/applications/{first['id']}",
-        json={"version": first["version"], "notes": "NOTA_PRIVADA_ATUALIZADA"}, headers=_csrf(alice),
+        json={"version": first["version"], "notes": "NOTA_PRIVADA_ATUALIZADA"},
+        headers=_csrf(alice),
     )
     assert edited.status_code == 200, edited.text
     assert edited.json()["version"] == first["version"] + 1
@@ -333,7 +352,12 @@ def test_submitted_date_is_required_future_rejected_and_immutable(application_cl
     assert missing.status_code == 422
     future = client.post(
         f"/me/applications/{created['id']}/status",
-        json={"version": ready.json()["version"], "status": "submitted", "applied_at": "2999-01-01"}, headers=headers,
+        json={
+            "version": ready.json()["version"],
+            "status": "submitted",
+            "applied_at": "2999-01-01",
+        },
+        headers=headers,
     )
     assert future.status_code == 422
     submitted = client.post(
@@ -398,7 +422,9 @@ def test_csrf_is_required_on_all_mutations_and_stale_version_returns_409(
         headers={"X-CSRF-Token": "token-invalido"},
     ).status_code == 403
     stale = client.patch(
-        f"/me/applications/{created['id']}", json={"version": 2, "notes": "x"}, headers=_csrf(credentials)
+        f"/me/applications/{created['id']}",
+        json={"version": 2, "notes": "x"},
+        headers=_csrf(credentials),
     )
     assert stale.status_code == 409
 
@@ -407,7 +433,9 @@ def test_database_partial_unique_index_and_draft_delete_preserve_snapshot(
         database_engine, db_session) -> None:
     user = UserORM()
     db_session.add(user)
-    vacancy_id = JobVacancyRepository().create(db_session, JobVacancy("Vaga snapshot", company="Companhia"))
+    vacancy_id = JobVacancyRepository().create(
+        db_session, JobVacancy("Vaga snapshot", company="Companhia")
+    )
     draft = ApplicationDraft(
         user_id=user.id, vacancy_id=vacancy_id,
         items=(DraftItem("resume_section", 0, "Experiência", "Conteúdo congelado"),),
@@ -423,7 +451,11 @@ def test_database_partial_unique_index_and_draft_delete_preserve_snapshot(
     saved = repository.create(db_session, application)
     assert saved.snapshot[0].content == "Conteúdo congelado"
 
-    duplicate = ApplicationService().create(user_id=user.id, vacancy_id=vacancy_id, vacancy=domain_vacancy)
+    duplicate = ApplicationService().create(
+        user_id=user.id,
+        vacancy_id=vacancy_id,
+        vacancy=domain_vacancy,
+    )
     with pytest.raises(IntegrityError):
         repository.create(db_session, duplicate)
     db_session.rollback()
@@ -445,7 +477,9 @@ def test_draft_deletion_keeps_application_snapshot_and_nulls_reference(database_
             vacancy=JobVacancyRepository().get_by_id(session, vacancy_id), draft=draft,
         )
         app_domain = ApplicationRepository().create(session, app_domain)
-        ProfessionalProfileRepository().save(session, user.id, ProfessionalProfile(name="Pessoa no perfil"))
+        ProfessionalProfileRepository().save(
+            session, user.id, ProfessionalProfile(name="Pessoa no perfil")
+        )
         session.commit()
         changed_draft = ApplicationDraft(
             id=draft.id, user_id=draft.user_id, vacancy_id=draft.vacancy_id,

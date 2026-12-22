@@ -73,7 +73,9 @@ def test_profile_accepts_valid_nested_entries_and_urls() -> None:
             "education": [{"institution": "Unicamp", "start_date": date(2020, 1, 1)}],
             "experience": [{"organization": "Empresa", "role": "Dev", "is_current": True}],
             "projects": [{"name": "Projeto", "url": "https://github.com/exemplo"}],
-            "courses_certifications": [{"name": "Curso", "credential_url": "https://exemplo.com/cert"}],
+            "courses_certifications": [
+                {"name": "Curso", "credential_url": "https://exemplo.com/cert"}
+            ],
             "links": [{"label": "LinkedIn", "url": "https://linkedin.com/in/exemplo"}],
         }
     )

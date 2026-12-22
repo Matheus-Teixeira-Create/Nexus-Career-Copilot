@@ -257,7 +257,9 @@ def test_api_auth_csrf_strict_schema_and_multiuser_isolation(draft_client, caplo
             UserORM.email_normalized == "ana@example.com"))
         ProfessionalProfileRepository().save(session, ana_user.id, ProfessionalProfile(name="Ana"))
     extra = client.post(
-        "/me/application-drafts", json={"vacancy_id": str(vacancy_id), "user_id": str(ana_user.id)}, headers=_csrf(ana)
+        "/me/application-drafts",
+        json={"vacancy_id": str(vacancy_id), "user_id": str(ana_user.id)},
+        headers=_csrf(ana),
     )
     assert extra.status_code == 422
     assert client.post("/me/application-drafts",

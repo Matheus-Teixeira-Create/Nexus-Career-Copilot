@@ -94,8 +94,10 @@ def _search_response(result: JobSearchResult) -> JobSearchResponse:
         JobSearchStatus.COMPLETED: "Pesquisa concluída.",
         JobSearchStatus.PARTIAL_FAILURE: "Pesquisa concluída com falhas em alguns provedores.",
         JobSearchStatus.ALL_PROVIDERS_FAILED: "Os provedores configurados estão indisponíveis.",
-        JobSearchStatus.NO_PROVIDERS: "Nenhuma fonte autorizada está configurada; nenhuma vaga foi simulada.",
-        JobSearchStatus.CATALOG_ONLY: "Resultados consultados somente no catálogo local; nenhuma busca externa foi executada.",
+        JobSearchStatus.NO_PROVIDERS: ("Nenhuma fonte autorizada está configurada; "
+                                       "nenhuma vaga foi simulada."),
+        JobSearchStatus.CATALOG_ONLY: ("Resultados consultados somente no catálogo local; "
+                                       "nenhuma busca externa foi executada."),
     }
     return JobSearchResponse(
         status=result.status.value,

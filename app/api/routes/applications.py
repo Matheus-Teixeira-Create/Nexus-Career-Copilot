@@ -55,7 +55,8 @@ def _not_found() -> HTTPException:
 
 
 def _conflict(
-        message: str = "A candidatura entrou em conflito com uma alteração existente.") -> HTTPException:
+        message: str = ("A candidatura entrou em conflito com uma alteração "
+                        "existente.")) -> HTTPException:
     return HTTPException(status_code=409, detail=message)
 
 

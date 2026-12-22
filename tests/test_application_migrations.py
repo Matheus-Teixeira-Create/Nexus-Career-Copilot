@@ -16,7 +16,9 @@ from app.db.session import create_database_engine
 def migration_db():
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     engine = create_database_engine(
-        "sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
     )
     with engine.connect() as connection:
         config.attributes["connection"] = connection

@@ -276,7 +276,9 @@ class ProfessionalSkillORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     category: Mapped[str] = mapped_column(String(30), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -290,7 +292,9 @@ class EducationORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     institution: Mapped[str] = mapped_column(String(200), nullable=False)
     degree: Mapped[str | None] = mapped_column(String(200))
@@ -308,7 +312,9 @@ class ExperienceORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     organization: Mapped[str] = mapped_column(String(200), nullable=False)
     role: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -327,7 +333,9 @@ class LanguageORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     proficiency: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -341,7 +349,9 @@ class ProjectORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -358,7 +368,9 @@ class CourseCertificationORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     issuer: Mapped[str | None] = mapped_column(String(200))
@@ -376,7 +388,9 @@ class ProfessionalLinkORM(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     profile_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("professional_profiles.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True),
+        ForeignKey("professional_profiles.id", ondelete="CASCADE"),
+        nullable=False,
     )
     label: Mapped[str] = mapped_column(String(100), nullable=False)
     url: Mapped[str] = mapped_column(String(1000), nullable=False)
@@ -694,8 +708,10 @@ class NexusActivityORM(Base):
             name="ck_nexus_activity_result"),
         CheckConstraint(
             "reason_code IS NULL OR reason_code IN "
-            "('no_providers_configured', 'profile_missing', 'criteria_missing', 'vacancy_not_found', "
-            "'providers_unavailable', 'partial_provider_failure', 'draft_preparation_failed', 'draft_conflict')",
+            "('no_providers_configured', 'profile_missing', 'criteria_missing', "
+            "'vacancy_not_found', "
+            "'providers_unavailable', 'partial_provider_failure', "
+            "'draft_preparation_failed', 'draft_conflict')",
             name="ck_nexus_activity_reason_code",
         ),
     )

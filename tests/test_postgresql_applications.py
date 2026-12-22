@@ -58,7 +58,9 @@ def test_postgresql_rejects_concurrent_active_duplicate_applications(
 
     def create() -> str:
         with factory() as session:
-            domain = ApplicationService().create(user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy)
+            domain = ApplicationService().create(
+                user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy
+            )
             barrier.wait(timeout=15)
             try:
                 ApplicationRepository().create(session, domain)
@@ -81,7 +83,9 @@ def test_postgresql_rejects_stale_concurrent_application_updates(
         setup.add(UserORM(id=user_id))
         vacancy_id = JobVacancyRepository().create(setup, JobVacancy("Vaga versão"))
         vacancy = JobVacancyRepository().get_by_id(setup, vacancy_id)
-        initial = ApplicationService().create(user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy)
+        initial = ApplicationService().create(
+            user_id=user_id, vacancy_id=vacancy_id, vacancy=vacancy
+        )
         app = ApplicationRepository().create(setup, initial)
         application_id = app.id
         app_version = app.version

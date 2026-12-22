@@ -56,7 +56,7 @@ def test_vacancy_metadata_migration_is_additive_and_downgrade_preserves_legacy_r
         engine.dispose()
 
 
-def test_source_scoped_url_indexes_allow_distinct_providers_and_block_same_source_duplicates() -> None:
+def test_source_scoped_url_indexes_block_duplicates() -> None:
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     engine = create_database_engine(
         "sqlite+pysqlite:///:memory:",

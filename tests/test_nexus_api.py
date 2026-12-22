@@ -87,7 +87,9 @@ def _user_id(factory, email: str) -> UUID:
 
 def _vacancy(factory, title: str = "Analista de dados") -> UUID:
     with factory() as session:
-        vacancy_id = JobVacancyRepository().create(session, JobVacancy(title, company="Empresa Exemplo"))
+        vacancy_id = JobVacancyRepository().create(
+            session, JobVacancy(title, company="Empresa Exemplo")
+        )
         session.commit()
         return vacancy_id
 
@@ -110,7 +112,12 @@ def test_status_reports_missing_setup_and_zero_providers_explicitly(nexus_client
     assert set(body["missing_codes"]) == {
         "profile_missing", "criteria_missing", "no_providers_configured"
     }
-    assert body["saved_vacancies_count"] == body["drafts_count"] == body["active_applications_count"] == 0
+    assert (
+        body["saved_vacancies_count"]
+        == body["drafts_count"]
+        == body["active_applications_count"]
+        == 0
+    )
     assert body["last_activity_at"] is None
     assert client.get("/me/nexus/status", params={"user_id": str(uuid4())}).status_code == 422
 
@@ -187,7 +194,9 @@ def test_search_requires_auth_csrf_strict_body_and_never_fabricates_results(
     user_id = _user_id(factory, "search-nexus@example.com")
     secret_search_phrase = "BUSCA_PRIVADA_NAO_REGISTRAR"
     with factory() as session:
-        SearchCriteriaRepository().save(session, user_id, SearchCriteria(desired_title=secret_search_phrase))
+        SearchCriteriaRepository().save(
+            session, user_id, SearchCriteria(desired_title=secret_search_phrase)
+        )
         session.commit()
     no_providers = client.post("/me/nexus/search", json={}, headers=_csrf(credentials))
     assert no_providers.status_code == 200
@@ -234,7 +243,8 @@ def test_compatibility_is_read_only_and_uses_only_current_users_profile(nexus_cl
     bob = _login(client, "compat-b@example.com", factory)
     _use(client, bob)
     assert client.get(
-        f"/me/nexus/vacancies/{vacancy_id}/compatibility").json()["reason_code"] == "profile_missing"
+        f"/me/nexus/vacancies/{vacancy_id}/compatibility"
+    ).json()["reason_code"] == "profile_missing"
 
 
 def test_draft_action_reuses_existing_service_and_activity_is_private(nexus_client, caplog) -> None:
@@ -250,7 +260,9 @@ def test_draft_action_reuses_existing_service_and_activity_is_private(nexus_clie
     _use(client, alice)
     assert client.post(f"/me/nexus/vacancies/{vacancy_id}/draft", json={}).status_code == 403
     assert client.post(
-        f"/me/nexus/vacancies/{vacancy_id}/draft", json={"user_id": str(uuid4())}, headers=_csrf(alice)
+        f"/me/nexus/vacancies/{vacancy_id}/draft",
+        json={"user_id": str(uuid4())},
+        headers=_csrf(alice),
     ).status_code == 422
     assert client.post(
         f"/me/nexus/vacancies/{vacancy_id}/draft", json={}, headers={"X-CSRF-Token": "invalido"}

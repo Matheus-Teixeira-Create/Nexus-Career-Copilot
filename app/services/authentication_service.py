@@ -467,7 +467,9 @@ class AuthenticationService:
                     or token_expiration <= now
                 ):
                     failure = InvalidRefreshTokenError("Sessão inválida.")
-                elif not hmac.compare_digest(auth_session.csrf_token_hash, _token_hash(csrf_header or "")):
+                elif not hmac.compare_digest(
+                    auth_session.csrf_token_hash, _token_hash(csrf_header or "")
+                ):
                     failure = CsrfValidationError("Validação CSRF inválida.")
                 else:
                     refresh_expires_at = min(

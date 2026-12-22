@@ -17,12 +17,48 @@ from app.models.job_vacancy import JobVacancy
 
 
 TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {
-    ApplicationStatus.PREPARING: frozenset({ApplicationStatus.READY_TO_SUBMIT, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.READY_TO_SUBMIT: frozenset({ApplicationStatus.SUBMITTED, ApplicationStatus.PREPARING, ApplicationStatus.CANCELLED, ApplicationStatus.SUBMISSION_ERROR}),
-    ApplicationStatus.SUBMISSION_ERROR: frozenset({ApplicationStatus.READY_TO_SUBMIT, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.SUBMITTED: frozenset({ApplicationStatus.UNDER_REVIEW, ApplicationStatus.INTERVIEW, ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.UNDER_REVIEW: frozenset({ApplicationStatus.INTERVIEW, ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED}),
-    ApplicationStatus.INTERVIEW: frozenset({ApplicationStatus.UNDER_REVIEW, ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED}),
+    ApplicationStatus.PREPARING: frozenset(
+        {
+            ApplicationStatus.READY_TO_SUBMIT,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.READY_TO_SUBMIT: frozenset(
+        {
+            ApplicationStatus.SUBMITTED,
+            ApplicationStatus.PREPARING,
+            ApplicationStatus.CANCELLED,
+            ApplicationStatus.SUBMISSION_ERROR,
+        }
+    ),
+    ApplicationStatus.SUBMISSION_ERROR: frozenset(
+        {
+            ApplicationStatus.READY_TO_SUBMIT,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.SUBMITTED: frozenset(
+        {
+            ApplicationStatus.UNDER_REVIEW,
+            ApplicationStatus.INTERVIEW,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.UNDER_REVIEW: frozenset(
+        {
+            ApplicationStatus.INTERVIEW,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
+    ApplicationStatus.INTERVIEW: frozenset(
+        {
+            ApplicationStatus.UNDER_REVIEW,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CANCELLED,
+        }
+    ),
     ApplicationStatus.REJECTED: frozenset(),
     ApplicationStatus.CANCELLED: frozenset(),
 }
@@ -100,7 +136,9 @@ class ApplicationService:
         )
         return replace(
             application, status=target,
-            applied_at=applied_at if target is ApplicationStatus.SUBMITTED else application.applied_at,
+            applied_at=(
+                applied_at if target is ApplicationStatus.SUBMITTED else application.applied_at
+            ),
             version=application.version + 1, updated_at=now,
             history=(*application.history, event),
         )

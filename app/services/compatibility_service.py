@@ -62,7 +62,9 @@ class CompatibilityResult:
 
     @property
     def not_evaluable(self) -> tuple[RequirementAssessment, ...]:
-        return tuple(item for item in self.assessments if item.status is AssessmentStatus.NOT_EVALUABLE)
+        return tuple(
+            item for item in self.assessments if item.status is AssessmentStatus.NOT_EVALUABLE
+        )
 
 
 _PROFICIENCY_ORDER = {
@@ -169,13 +171,19 @@ class CompatibilityService:
                 requirement, "Experiência correspondente encontrada no perfil.", evidence)
         if any(item.start_date is None for item in matches):
             return self._unknown(
-                requirement, "As datas das experiências correspondentes estão incompletas.", evidence)
+                requirement,
+                "As datas das experiências correspondentes estão incompletas.",
+                evidence,
+            )
         intervals: list[tuple[date, date]] = []
         for item in matches:
             end = as_of if item.is_current else item.end_date
             if end is None:
                 return self._unknown(
-                    requirement, "O período de uma experiência correspondente não está informado.", evidence)
+                    requirement,
+                    "O período de uma experiência correspondente não está informado.",
+                    evidence,
+                )
             assert item.start_date is not None
             intervals.append((item.start_date, min(end, as_of)))
         days = _merged_duration_days(intervals)
@@ -183,12 +191,18 @@ class CompatibilityService:
         if years >= requirement.minimum_years:
             return self._met(
                 requirement,
-                f"Experiência correspondente totaliza aproximadamente {years:.1f} ano(s), considerando períodos sem sobreposição.",
+                (
+                    f"Experiência correspondente totaliza aproximadamente {years:.1f} ano(s)"
+                    + ", considerando períodos sem sobreposição."
+                ),
                 evidence,
             )
         return self._not_met(
             requirement,
-            f"A experiência correspondente documentada totaliza aproximadamente {years:.1f} ano(s); o requisito mínimo é {requirement.minimum_years}.",
+            (
+                f"A experiência correspondente documentada totaliza aproximadamente {years:.1f}"
+                + f" ano(s); o requisito mínimo é {requirement.minimum_years}."
+            ),
             evidence,
         )
 
@@ -235,12 +249,18 @@ class CompatibilityService:
                 requirement, "O perfil não informa se possui este idioma específico.")
         evidence = (f"{language.name}: {language.proficiency.value}",)
         minimum = requirement.minimum_proficiency
-        if minimum is None or _PROFICIENCY_ORDER[language.proficiency] >= _PROFICIENCY_ORDER[minimum]:
+        if (
+            minimum is None
+            or _PROFICIENCY_ORDER[language.proficiency] >= _PROFICIENCY_ORDER[minimum]
+        ):
             return self._met(
                 requirement, "Idioma e proficiência atendem ao requisito declarado.", evidence)
         return self._not_met(
             requirement,
-            f"A proficiência informada é {language.proficiency.value}; o mínimo exigido é {minimum.value}.",
+            (
+                f"A proficiência informada é {language.proficiency.value};"
+                + f" o mínimo exigido é {minimum.value}."
+            ),
             evidence,
         )
 

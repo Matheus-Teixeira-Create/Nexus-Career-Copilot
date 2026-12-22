@@ -99,7 +99,10 @@ class NexusService:
             return NexusSearchOutcome(None, NexusActivityResult.BLOCKED,
                                       NexusActivityReason.CRITERIA_MISSING)
 
-        profile = ProfessionalProfileRepository().get_by_user_id(session, user_id) or ProfessionalProfile()
+        profile = (
+            ProfessionalProfileRepository().get_by_user_id(session, user_id)
+            or ProfessionalProfile()
+        )
         result = await JobSearchService(providers).search(session, criteria, profile)
         state = NexusActivityResult.SUCCESS
         reason = None
@@ -132,7 +135,10 @@ class NexusService:
         if vacancy is None:
             return NexusDraftOutcome(None, NexusActivityResult.FAILED,
                                      NexusActivityReason.VACANCY_NOT_FOUND, False)
-        profile = ProfessionalProfileRepository().get_by_user_id(session, user_id) or ProfessionalProfile()
+        profile = (
+            ProfessionalProfileRepository().get_by_user_id(session, user_id)
+            or ProfessionalProfile()
+        )
         criteria = SearchCriteriaRepository().get_by_user_id(session, user_id)
         repository = ApplicationDraftRepository()
         existing = repository.get_by_user_vacancy(session, user_id, vacancy_id)

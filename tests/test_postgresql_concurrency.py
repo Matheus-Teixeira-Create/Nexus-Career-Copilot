@@ -60,9 +60,13 @@ def test_postgresql_rejects_simultaneous_personal_data_updates(
         setup.flush()
         user_id = user.id
         if resource == "criteria":
-            SearchCriteriaRepository().save(setup, user_id, SearchCriteria(desired_title="Original"))
+            SearchCriteriaRepository().save(
+                setup, user_id, SearchCriteria(desired_title="Original")
+            )
         else:
-            ProfessionalProfileRepository().save(setup, user_id, ProfessionalProfile(name="Original"))
+            ProfessionalProfileRepository().save(
+                setup, user_id, ProfessionalProfile(name="Original")
+            )
 
     barrier = Barrier(2)
 

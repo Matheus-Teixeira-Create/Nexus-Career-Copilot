@@ -79,7 +79,12 @@ def _render_known_template(item: DraftItem, roots: dict[str, object]) -> str:
                 len(paths) not in (2, 3)
                 or any(match is None for match in matched)
                 or len({match.group(1) for match in matched if match}) != 1
-                or [match.group(2) for match in matched if match] not in (["role", "organization"], ["role", "organization", "description"])
+                or [
+                    match.group(2) for match in matched if match
+                ] not in (
+                    ["role", "organization"],
+                    ["role", "organization", "description"],
+                )
             ):
                 raise DraftFactValidationError("As origens da experiência não são válidas.")
             return " — ".join(values)
@@ -240,7 +245,8 @@ class FactValidator:
                     "O rascunho referencia uma origem inexistente.") from None
             if item.content != expected_content:
                 raise DraftFactValidationError(
-                    "O item contém texto fora do template ou valores que não correspondem às origens."
+                    "O item contém texto fora do template ou valores que não "
+                    "correspondem às origens."
                 )
             for source in item.sources:
                 try:
@@ -301,7 +307,8 @@ class ResumeBuilder:
                 elif original_index < len(profile.technical_skills) + len(profile.technologies):
                     path = f"profile.technologies[{original_index - len(profile.technical_skills)}]"
                 else:
-                    path = f"profile.behavioral_skills[{original_index - len(profile.technical_skills) - len(profile.technologies)}]"
+                    offset = len(profile.technical_skills) + len(profile.technologies)
+                    path = f"profile.behavioral_skills[{original_index - offset}]"
                 skill_sources.append(path)
             add("Competências", ", ".join(skill for _, skill in ordered_skills), skill_sources)
 
@@ -353,11 +360,16 @@ class ResumeBuilder:
                 [f"profile.projects[{index}].url"] if project.url else [])
             add("Projeto", " — ".join(values), paths)
         for index, certification in enumerate(profile.courses_certifications):
-            values = [certification.name] + ([certification.issuer] if certification.issuer else []) + (
-                [certification.credential_url] if certification.credential_url else [])
-            paths = [f"profile.courses_certifications[{index}].name"] + (
-                [f"profile.courses_certifications[{index}].issuer"] if certification.issuer else []) + (
-                [f"profile.courses_certifications[{index}].credential_url"] if certification.credential_url else [])
+            values = (
+                [certification.name]
+                + ([certification.issuer] if certification.issuer else [])
+                + ([certification.credential_url] if certification.credential_url else [])
+            )
+            paths = [f"profile.courses_certifications[{index}].name"]
+            if certification.issuer:
+                paths.append(f"profile.courses_certifications[{index}].issuer")
+            if certification.credential_url:
+                paths.append(f"profile.courses_certifications[{index}].credential_url")
             add("Curso ou certificação", " — ".join(values), paths)
         for index, link in enumerate(profile.links):
             add("Link profissional", f"{link.label}: {link.url}", [
@@ -380,7 +392,11 @@ class CoverLetterBuilder:
             paragraphs.append(f"Meu nome é {profile.name}.")
             sources.append("profile.name")
         skills = [
-            e for a in result.met if a.requirement.category is RequirementCategory.SKILL for e in a.evidence]
+            e
+            for a in result.met
+            if a.requirement.category is RequirementCategory.SKILL
+            for e in a.evidence
+        ]
         if skills:
             paragraphs.append(
                 "No meu perfil, constam estas competências relacionadas: " +
@@ -400,7 +416,12 @@ class CoverLetterBuilder:
                     sources.append(f"profile.{field}[{idx}]")
                     break
         experience = next(
-            (e for a in result.met if a.requirement.category is RequirementCategory.EXPERIENCE for e in a.evidence),
+            (
+                e
+                for a in result.met
+                if a.requirement.category is RequirementCategory.EXPERIENCE
+                for e in a.evidence
+            ),
             None)
         if experience:
             paragraphs.append(f"O perfil também registra a experiência: {experience}.")
@@ -471,8 +492,14 @@ class AnswerPreparer:
                 str(value) for value in (
                     criteria.salary_min,
                     criteria.salary_max) if value is not None]
-            sources = tuple(f"criteria.{key}" for key, value in (
-                ("salary_min", criteria.salary_min), ("salary_max", criteria.salary_max)) if value is not None)
+            sources = tuple(
+                f"criteria.{key}"
+                for key, value in (
+                    ("salary_min", criteria.salary_min),
+                    ("salary_max", criteria.salary_max),
+                )
+                if value is not None
+            )
             items.append(
                 DraftItem(
                     DraftItemType.ANSWER,
@@ -555,7 +582,9 @@ class ApplicationDraftService:
                 conflicts.append(
                     DraftPending(
                         f"regeneration_conflict_{conflicting_edit.id.hex}_{item.position}",
-                        f"A seção '{item.label}' foi regenerada, mas a edição do usuário foi preservada no lugar; revise-a manualmente.",
+                        f"A seção '{item.label}'"
+                        + " foi regenerada, mas a edição do usuário foi preservada"
+                        + " no lugar; revise-a manualmente.",
                     )
                 )
                 continue

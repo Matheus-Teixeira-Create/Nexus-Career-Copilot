@@ -360,9 +360,15 @@ class JobVacancy:
                 "category": requirement.category.value,
                 "importance": requirement.importance.value,
                 "minimum_proficiency": (
-                    requirement.minimum_proficiency.value if requirement.minimum_proficiency else None
+                    requirement.minimum_proficiency.value
+                    if requirement.minimum_proficiency
+                    else None
                 ),
-                "minimum_years": str(requirement.minimum_years) if requirement.minimum_years is not None else None,
+                "minimum_years": (
+                    str(requirement.minimum_years)
+                    if requirement.minimum_years is not None
+                    else None
+                ),
             }
             for requirement in self.requirements
         ]

@@ -46,7 +46,12 @@ def _response(draft: ApplicationDraft) -> ApplicationDraftResponse:
             for item in draft.items
         ],
         pending=[
-            {"id": item.id, "key": item.key, "description": item.description, "resolved": item.resolved}
+            {
+                "id": item.id,
+                "key": item.key,
+                "description": item.description,
+                "resolved": item.resolved,
+            }
             for item in draft.pending
         ],
     )
@@ -82,7 +87,10 @@ def create_or_regenerate_draft(
     vacancy = JobVacancyRepository().get_by_id(session, payload.vacancy_id)
     if vacancy is None:
         raise HTTPException(status_code=404, detail="Vaga não encontrada.")
-    profile = ProfessionalProfileRepository().get_by_user_id(session, user_id) or ProfessionalProfile()
+    profile = (
+        ProfessionalProfileRepository().get_by_user_id(session, user_id)
+        or ProfessionalProfile()
+    )
     criteria = SearchCriteriaRepository().get_by_user_id(session, user_id)
     repository = ApplicationDraftRepository()
     existing = repository.get_by_user_vacancy(session, user_id, payload.vacancy_id)
@@ -100,7 +108,8 @@ def create_or_regenerate_draft(
         session.rollback()
         raise HTTPException(
             status_code=409,
-            detail="O rascunho foi alterado simultaneamente. Recarregue e tente novamente.") from None
+            detail=("O rascunho foi alterado simultaneamente. "
+                    "Recarregue e tente novamente.")) from None
     return _response(saved)
 
 
@@ -157,7 +166,8 @@ def patch_application_draft(
         session.rollback()
         raise HTTPException(
             status_code=409,
-            detail="O rascunho foi alterado simultaneamente. Recarregue e tente novamente.") from None
+            detail=("O rascunho foi alterado simultaneamente. "
+                    "Recarregue e tente novamente.")) from None
     return _response(saved)
 
 

@@ -390,8 +390,12 @@ def test_marca_contas_existentes_como_verificadas_upgrade_downgrade():
             # Vai até a revisao ANTES da migration de marcacao
             command.upgrade(config, "f4a7b2c9d1e0")
             connection.execute(
-                text("INSERT INTO users (id, created_at, email, email_normalized, password_hash, is_active, email_verified) "
-                     "VALUES (:id, :created_at, :email, :email_normalized, :password_hash, :is_active, :email_verified)"),
+                text(
+                    "INSERT INTO users (id, created_at, email, email_normalized, password_hash, "
+                    "is_active, email_verified) "
+                    "VALUES (:id, :created_at, :email, :email_normalized, "
+                    ":password_hash, :is_active, :email_verified)"
+                ),
                 {
                     "id": uuid4().hex,
                     "created_at": "2026-01-01 00:00:00.000000",

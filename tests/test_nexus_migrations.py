@@ -16,7 +16,9 @@ from app.db.session import create_database_engine
 def nexus_migration_db():
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     engine = create_database_engine(
-        "sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
     )
     with engine.connect() as connection:
         config.attributes["connection"] = connection
@@ -55,14 +57,22 @@ def test_rename_activity_table_preserves_rows_on_upgrade_and_downgrade(nexus_mig
 
     command.downgrade(config, "b75c4d8e1a20")
     assert connection.execute(
-        text("SELECT COUNT(*) FROM agent_activities WHERE id=:id"), {"id": activity_id}).scalar_one() == 1
+        text(
+            "SELECT COUNT(*) FROM agent_activities WHERE id=:id"
+        ),
+        {"id": activity_id}
+    ).scalar_one() == 1
     assert "ix_agent_activities_user_occurred" in {
         index["name"] for index in inspect(connection).get_indexes("agent_activities")
     }
 
     command.upgrade(config, "head")
     assert connection.execute(
-        text("SELECT COUNT(*) FROM nexus_activities WHERE id=:id"), {"id": activity_id}).scalar_one() == 1
+        text(
+            "SELECT COUNT(*) FROM nexus_activities WHERE id=:id"
+        ),
+        {"id": activity_id}
+    ).scalar_one() == 1
     assert "ix_nexus_activities_user_occurred" in {
         index["name"] for index in inspect(connection).get_indexes("nexus_activities")
     }

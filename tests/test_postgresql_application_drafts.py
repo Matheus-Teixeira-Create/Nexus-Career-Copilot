@@ -103,7 +103,10 @@ def test_postgresql_unique_user_vacancy_rejects_concurrent_draft_creation(
 
     def create() -> str:
         with factory() as session:
-            assert ApplicationDraftRepository().get_by_user_vacancy(session, user_id, vacancy_id) is None
+            assert (
+                ApplicationDraftRepository().get_by_user_vacancy(session, user_id, vacancy_id)
+                is None
+            )
             barrier.wait(timeout=15)
             try:
                 ApplicationDraftRepository().save(

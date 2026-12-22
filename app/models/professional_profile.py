@@ -205,7 +205,9 @@ class ProfessionalProfile:
             object.__setattr__(self, field, _unique_texts(getattr(self, field), field))
         entry_types = {
             "education": Education, "experience": Experience, "languages": Language,
-            "projects": Project, "courses_certifications": CourseCertification, "links": ProfessionalLink,
+            "projects": Project,
+            "courses_certifications": CourseCertification,
+            "links": ProfessionalLink,
         }
         for field, expected in entry_types.items():
             entries = getattr(self, field)
@@ -225,7 +227,9 @@ class ProfessionalProfile:
             raise ProfileValidationError(f"Campos desconhecidos: {', '.join(sorted(unknown))}.")
         nested = {
             "education": Education, "experience": Experience, "languages": Language,
-            "projects": Project, "courses_certifications": CourseCertification, "links": ProfessionalLink,
+            "projects": Project,
+            "courses_certifications": CourseCertification,
+            "links": ProfessionalLink,
         }
         converted = dict(values)
         for field, model in nested.items():
