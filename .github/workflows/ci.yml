@@ -65,3 +65,8 @@ jobs:
         working-directory: frontend
         run: |
           npx eslint src --ext .ts,.tsx --max-warnings 0
+
+      - name: Executar testes do frontend (obrigatório)
+        working-directory: frontend
+        run: |
+          npm test
