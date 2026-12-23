@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 import uuid
 
@@ -28,7 +29,6 @@ from app.models.ai_usage import (
 )
 from app.providers.ai_provider import (
     AIProviderAuthError,
-    AIProviderError,
     AIProviderRateLimited,
     AIProviderUnavailable,
     PaidModelBlockedError,
@@ -141,8 +141,6 @@ class AIGateway:
                 "substitui essa garantia."
             )
 
-        await self._check_quotas(user_id, task_complexity)
-
         cache_key = None
         if self._enable_cache and use_cache:
             cache_key = self._compute_cache_key(
@@ -172,97 +170,93 @@ class AIGateway:
         self._metrics["total_requests"] += 1
         start_ns = time.perf_counter_ns()
 
+        # Reserva a unidade de cota ANTES de chamar o provedor.
+        reserved = False
+        if self._repository is not None:
+            now = datetime.now(timezone.utc)
+            utc_day = now.replace(hour=0, minute=0, second=0, microsecond=0).date()
+            quota_type = "messages" if task_complexity == TaskComplexity.SIMPLE else "evaluations"
+            self._repository.reserve_quota_atomically(
+                user_id=user_id,
+                task_complexity=task_complexity,
+                utc_day=utc_day,
+                daily_message_limit=self._daily_message_limit,
+                daily_evaluation_limit=self._daily_evaluation_limit,
+                global_limit=self._global_limit,
+            )
+            reserved = True
+
         try:
             response = await self._router.route(request)
-        except PaidModelBlockedError as error:
+        except BaseException as error:
+            if reserved and self._repository is not None:
+                try:
+                    self._repository.release_quota(
+                        user_id=user_id, quota_type=quota_type, utc_day=utc_day,
+                    )
+                except Exception as release_error:
+                    _logger.warning(
+                        "Falha ao liberar reserva de cota (usuario=%s, tipo=%s).",
+                        user_id, type(release_error).__name__,
+                    )
             self._metrics["failed_requests"] += 1
-            self._metrics["blocked_paid_model_attempts"] += 1
-            _logger.warning(
-                "Tentativa de modelo pago bloqueada (usuario=%s).",
-                user_id,
+            if isinstance(error, PaidModelBlockedError):
+                self._metrics["blocked_paid_model_attempts"] += 1
+                _logger.warning("Tentativa de modelo pago bloqueada (usuario=%s).", user_id)
+                raise AIGatewayError(
+                    "Modelo pago nao permitido. O sistema utiliza apenas provedores gratuitos."
+                ) from error
+            if isinstance(error, LLMRouterError):
+                _logger.error("Falha no roteador LLM (usuario=%s, erro=%s).", user_id, str(error))
+                raise AIGatewayError(
+                    "Nenhum provedor de IA gratuito disponivel no momento."
+                ) from error
+            if isinstance(error, AIProviderAuthError):
+                self._record_provider_error(error.provider_id, "chave_invalida")
+                _logger.error("Falha de autenticacao do provedor (provedor=%s).", error.provider_id)
+                raise AIGatewayError(
+                    "Provedor de IA indisponível. Tente novamente mais tarde."
+                ) from error
+            if isinstance(error, AIProviderRateLimited):
+                self._record_provider_error(error.provider_id, "limite_atingido")
+                _logger.warning("Rate limiting do provedor (provedor=%s).", error.provider_id)
+                raise AIGatewayError(
+                    "Limite do provedor de IA atingido. Tente novamente mais tarde."
+                ) from error
+            if isinstance(error, AIProviderUnavailable):
+                self._record_provider_error(error.provider_id, "indisponível")
+                _logger.warning(
+                    "Provedor indisponível (provedor=%s).", error.provider_id
+                )
+                raise AIGatewayError(
+                    "Provedor de IA indisponível. Tente novamente mais tarde."
+                ) from error
+            self._record_provider_error(
+                getattr(error, "provider_id", "desconhecido"),
+                getattr(error, "code", "erro_interno"),
             )
-            raise AIGatewayError(
-                "Modelo pago não permitido. O sistema utiliza apenas provedores gratuitos."
-            ) from error
-        except LLMRouterError as error:
-            self._metrics["failed_requests"] += 1
-            _logger.error(
-                "Falha no roteador LLM (usuario=%s, erro=%s).",
-                user_id,
-                str(error),
-            )
-            raise AIGatewayError(
-                "Nenhum provedor de IA gratuito disponível no momento."
-            ) from error
-        except AIProviderAuthError as error:
-            self._metrics["failed_requests"] += 1
-            self._record_provider_error(error.provider_id, "chave_invalida")
-            _logger.error(
-                "Falha de autenticação do provedor (provedor=%s).",
-                error.provider_id,
-            )
-            raise AIGatewayError(
-                "Provedor de IA indisponível. Tente novamente mais tarde."
-            ) from error
-        except AIProviderRateLimited as error:
-            self._metrics["failed_requests"] += 1
-            self._record_provider_error(error.provider_id, "limite_atingido")
-            _logger.warning(
-                "Rate limiting do provedor (provedor=%s).",
-                error.provider_id,
-            )
-            raise AIGatewayError(
-                "Limite do provedor de IA atingido. Tente novamente mais tarde."
-            ) from error
-        except AIProviderUnavailable as error:
-            self._metrics["failed_requests"] += 1
-            self._record_provider_error(error.provider_id, "indisponível")
-            _logger.warning(
-                "Provedor indisponível (provedor=%s).",
-                error.provider_id,
-            )
-            raise AIGatewayError(
-                "Provedor de IA indisponível. Tente novamente mais tarde."
-            ) from error
-        except AIProviderError as error:
-            self._metrics["failed_requests"] += 1
-            self._record_provider_error(error.provider_id, error.code)
             _logger.error(
                 "Erro do provedor (provedor=%s, código=%s).",
-                error.provider_id,
-                error.code,
+                getattr(error, "provider_id", "desconhecido"),
+                getattr(error, "code", "erro_interno"),
             )
             raise AIGatewayError(
-                "Erro ao processar requisição de IA. Tente novamente mais tarde."
+                "Erro ao processar requisicao de IA. Tente novamente mais tarde."
             ) from error
 
+        # Sucesso: confirma o consumo gravando o registro de uso
+        # (o contador ja foi incrementado na reserva).
         latency_ms = int((time.perf_counter_ns() - start_ns) / 1_000_000)
         if self._repository is not None:
             record = AIUsageRecord(
-                user_id=user_id,
-                provider=response.provider_used,
-                model=response.model_used,
-                task_complexity=task_complexity,
-                input_tokens=response.input_tokens,
-                output_tokens=response.output_tokens,
-                status="sucesso",
-                metadata={
-                    "latency_ms": latency_ms,
-                    "cached": False,
-                },
+                user_id=user_id, provider=response.provider_used,
+                model=response.model_used, task_complexity=task_complexity,
+                input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+                status="sucesso", metadata={"latency_ms": latency_ms, "cached": False},
             )
             try:
-                self._repository.consume_quota_atomically(
-                    record,
-                    daily_message_limit=self._daily_message_limit,
-                    daily_evaluation_limit=self._daily_evaluation_limit,
-                    global_limit=self._global_limit,
-                )
-            except (QuotaExceededError, GlobalQuotaExceededError):
-                # Cota excedida no momento da gravacao atomica: nao contabiliza
-                # o sucesso e propaga o erro de cota ao chamador.
-                raise
-            except Exception as error:  # noqa: BLE001
+                self._repository.record_usage(record)
+            except Exception as error:
                 _logger.warning(
                     "Falha ao registrar uso de IA (usuario=%s, tipo=%s).",
                     user_id,
@@ -291,61 +285,6 @@ class AIGateway:
         )
 
         return response
-
-    # ------------------------------------------------------------------
-    # Cotas
-    # ------------------------------------------------------------------
-
-    async def _check_quotas(
-        self,
-        user_id: uuid.UUID,
-        task_complexity: TaskComplexity,
-    ) -> None:
-        if self._repository is None:
-            return
-
-        usage = {
-            "messages": self._repository.get_user_quota_used_today(
-                user_id, "messages"
-            ),
-            "evaluations": self._repository.get_user_quota_used_today(
-                user_id, "evaluations"
-            ),
-        }
-        global_usage = self._repository.get_global_quota_used_today()
-
-        if global_usage >= self._global_limit:
-            _logger.warning(
-                "Cota global excedida (uso=%d, limite=%d).",
-                global_usage,
-                self._global_limit,
-            )
-            raise GlobalQuotaExceededError(
-                "A cota global de IA foi esgotada para hoje. A IA volta amanhã."
-            )
-
-        if task_complexity == TaskComplexity.SIMPLE:
-            if usage["messages"] >= self._daily_message_limit:
-                _logger.warning(
-                    "Cota de mensagens excedida (usuario=%s, uso=%d, limite=%d).",
-                    user_id,
-                    usage["messages"],
-                    self._daily_message_limit,
-                )
-                raise QuotaExceededError(
-                    "Limite de mensagens de chat atingido para hoje. A IA volta amanhã."
-                )
-        elif task_complexity in (TaskComplexity.MEDIUM, TaskComplexity.COMPLEX):
-            if usage["evaluations"] >= self._daily_evaluation_limit:
-                _logger.warning(
-                    "Cota de avaliações excedida (usuario=%s, uso=%d, limite=%d).",
-                    user_id,
-                    usage["evaluations"],
-                    self._daily_evaluation_limit,
-                )
-                raise QuotaExceededError(
-                    "Limite de avaliações atingido para hoje. A IA volta amanhã."
-                )
 
     # ------------------------------------------------------------------
     # Quota status

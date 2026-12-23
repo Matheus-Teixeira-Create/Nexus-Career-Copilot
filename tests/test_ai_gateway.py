@@ -23,7 +23,7 @@ Cenários obrigatórios:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from uuid import uuid4, UUID
 import asyncio
 
@@ -551,14 +551,12 @@ class _FakeRepository:
         return datetime.now(timezone.utc) + timedelta(days=1)
 
     def record_usage(self, record: AIUsageRecord) -> None:
+        # Garante que a chave do usuario exista. Nao incrementa contadores
+        # aqui: o incremento ja foi feito atomicamente por
+        # reserve_quota_atomically antes da chamada ao provedor.
         key = str(record.user_id)
         if key not in self.usage:
             self.usage[key] = {"messages": 0, "evaluations": 0}
-        if record.task_complexity == TaskComplexity.SIMPLE:
-            self.usage[key]["messages"] += record.request_count
-        else:
-            self.usage[key]["evaluations"] += record.request_count
-        self.global_count += record.request_count
 
     def consume_quota_atomically(
         self,
@@ -587,18 +585,71 @@ class _FakeRepository:
             from app.services.ai_gateway import GlobalQuotaExceededError
 
             raise GlobalQuotaExceededError(
-                "A cota global de IA foi esgotada para hoje. A IA volta amanha."
+                "A cota global de IA foi esgotada para hoje. A IA volta amanhã."
             )
         if individual_used >= individual_limit:
             from app.services.ai_gateway import QuotaExceededError
 
             raise QuotaExceededError(
-                "Limite de IA atingido para hoje. A IA volta amanha."
+                "Limite de IA atingido para hoje. A IA volta amanhã."
             )
 
         # Consome a unidade de forma "atomica" em memoria.
         self.usage[key][quota_type] += record.request_count
         self.global_count += record.request_count
+
+    def reserve_quota_atomically(
+        self,
+        *,
+        user_id: UUID,
+        task_complexity: TaskComplexity,
+        utc_day: date,
+        daily_message_limit: int,
+        daily_evaluation_limit: int,
+        global_limit: int,
+    ) -> None:
+        """Simula reserva atomica de cota em memoria."""
+        if task_complexity == TaskComplexity.SIMPLE:
+            quota_type = "messages"
+            individual_limit = daily_message_limit
+        else:
+            quota_type = "evaluations"
+            individual_limit = daily_evaluation_limit
+
+        key = str(user_id)
+        if key not in self.usage:
+            self.usage[key] = {"messages": 0, "evaluations": 0}
+
+        individual_used = self.usage[key][quota_type]
+        global_used = self.global_count
+
+        if global_used >= global_limit:
+            from app.services.ai_gateway import GlobalQuotaExceededError
+
+            raise GlobalQuotaExceededError(
+                "A cota global de IA foi esgotada para hoje. A IA volta amanhã."
+            )
+        if individual_used >= individual_limit:
+            from app.services.ai_gateway import QuotaExceededError
+
+            raise QuotaExceededError("Limite de IA atingido para hoje. A IA volta amanhã.")
+
+        # Reserva (incrementa) os dois contadores.
+        self.usage[key][quota_type] += 1
+        self.global_count += 1
+
+    def release_quota(
+        self,
+        *,
+        user_id: UUID,
+        quota_type: str,
+        utc_day: date,
+    ) -> None:
+        """Simula liberacao de reserva em memoria."""
+        key = str(user_id)
+        if key in self.usage:
+            self.usage[key][quota_type] = max(0, self.usage[key][quota_type] - 1)
+        self.global_count = max(0, self.global_count - 1)
 
 
 @pytest.mark.asyncio
@@ -1064,6 +1115,291 @@ async def test_rollback_em_caso_de_falha_de_cota() -> None:
 
 
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Testes adicionais de atomicidade e reserva de cota (correcoes da auditoria)
+# ---------------------------------------------------------------------------
+
+
+class _SlowProvider:
+    """Provedor que demora a responder, usado para simular timeout."""
+
+    def __init__(self, delay: float = 0.2) -> None:
+        self.delay = delay
+        self.call_count = 0
+        self.provider_id = "slow"
+
+    @property
+    def health(self) -> ProviderHealth:
+        return ProviderHealth(
+            provider_id="slow", available=True, consecutive_failures=0
+        )
+
+    @property
+    def capabilities(self) -> ProviderCapabilities:
+        return ProviderCapabilities(supports_chat=True, no_training_opt_out=True)
+
+    def is_model_allowed(self, model_id: str) -> bool:
+        return True
+
+    async def complete(self, request: AIRequest) -> AIResponse:
+        self.call_count += 1
+        await asyncio.sleep(self.delay)
+        return AIResponse(
+            content="resposta lenta",
+            model_used="meta-llama/llama-3.2-3b-instruct:free",
+            provider_used="slow",
+            input_tokens=1,
+            output_tokens=1,
+            latency_ms=int(self.delay * 1000),
+            cached=False,
+        )
+
+    async def check_availability(self) -> bool:
+        return True
+
+
+@pytest.mark.asyncio
+async def test_criacao_simultanea_primeiro_contador() -> None:
+    """Duas requisicoes concorrentes criam o primeiro contador sem erro 500.
+
+    O INSERT ... ON CONFLICT DO NOTHING garante que a linha seja criada uma
+    unica vez mesmo sob concorrencia, e nenhuma requisicao recebe erro de
+    restricao UNIQUE.
+    """
+    gateway, engine = _make_sqlite_gateway(
+        daily_message_limit=10,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    user_id = uuid4()
+    _insert_users(engine, [user_id])
+    try:
+        resultados = await asyncio.gather(
+            *[
+                gateway.complete(
+                    user_id=user_id,
+                    contents=f"mensagem {i}",
+                    task_complexity=TaskComplexity.SIMPLE,
+                )
+                for i in range(2)
+            ],
+            return_exceptions=True,
+        )
+
+        from app.db.session import create_session_factory
+
+        session_factory = create_session_factory(engine)
+        with session_factory() as session:
+            quota = session.execute(
+                text(
+                    "SELECT count FROM ai_daily_quota "
+                    "WHERE user_id = :uid AND quota_type = 'messages'"
+                ),
+                {"uid": str(user_id)},
+            ).scalar()
+    finally:
+        engine.dispose()
+
+    sucessos = [r for r in resultados if not isinstance(r, Exception)]
+    falhas = [r for r in resultados if isinstance(r, Exception)]
+    assert len(sucessos) == 2, f"esperava 2 sucessos, obteve {len(sucessos)}"
+    assert len(falhas) == 0, f"nao esperava falhas, obteve {falhas}"
+    assert quota == 2
+
+
+@pytest.mark.asyncio
+async def test_nao_chama_provedor_quando_cota_esgotada() -> None:
+    """Quando a cota esta esgotada, o provedor nao e chamado (reserva rejeita antes)."""
+    repo = _FakeRepository()
+    repo.global_limit = 1
+    provider = _MockProvider(provider_id="mock")
+    gateway = AIGateway(
+        router=LLMRouter(providers=[provider]),
+        repository=repo,
+        daily_message_limit=100,
+        daily_evaluation_limit=100,
+        global_limit=1,
+    )
+    usuario_a = uuid4()
+    usuario_b = uuid4()
+
+    await gateway.complete(
+        user_id=usuario_a,
+        contents="mensagem 1",
+        task_complexity=TaskComplexity.SIMPLE,
+    )
+    assert provider.call_count == 1
+
+    # Cota global esgotada: a segunda requisicao nao chega ao provedor.
+    with pytest.raises(GlobalQuotaExceededError, match="esgotada"):
+        await gateway.complete(
+            user_id=usuario_b,
+            contents="mensagem 2",
+            task_complexity=TaskComplexity.SIMPLE,
+        )
+    assert provider.call_count == 1  # nao incrementou
+
+
+@pytest.mark.asyncio
+async def test_liberacao_reserva_apos_falha_do_provedor() -> None:
+    """Falha do provedor apos a reserva libera a unidade de cota."""
+    repo = _FakeRepository()
+    repo.global_limit = 100
+    provedor_falha = _MockProvider(
+        provider_id="fail", fail_with=AIProviderUnavailable("fail", "indisponível")
+    )
+    gateway = AIGateway(
+        router=LLMRouter(providers=[provedor_falha]),
+        repository=repo,
+        daily_message_limit=10,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    user_id = uuid4()
+
+    with pytest.raises(AIGatewayError):
+        await gateway.complete(
+            user_id=user_id, contents="falha", task_complexity=TaskComplexity.SIMPLE
+        )
+
+    # Reserva liberada: contador volta ao valor anterior (zero).
+    assert repo.global_count == 0
+    assert repo.usage.get(str(user_id), {}).get("messages", 0) == 0
+    assert provedor_falha.call_count >= 1
+
+    # Nova requisicao com provedor funcionando: a reserva liberada permite prosseguir.
+    provedor_ok = _MockProvider(provider_id="ok")
+    gateway_ok = AIGateway(
+        router=LLMRouter(providers=[provedor_ok]),
+        repository=repo,
+        daily_message_limit=10,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    resposta = await gateway_ok.complete(
+        user_id=user_id, contents="apos falha", task_complexity=TaskComplexity.SIMPLE
+    )
+    assert resposta is not None
+    assert repo.global_count == 1
+
+
+@pytest.mark.asyncio
+async def test_timeout_libera_reserva() -> None:
+    """Timeout na chamada ao provedor libera a reserva sem deixar contador inconsistente."""
+    repo = _FakeRepository()
+    repo.global_limit = 100
+    provider = _SlowProvider(delay=1.0)
+    gateway = AIGateway(
+        router=LLMRouter(providers=[provider]),
+        repository=repo,
+        daily_message_limit=10,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    user_id = uuid4()
+
+    with pytest.raises(AIGatewayError):
+        await asyncio.wait_for(
+            gateway.complete(
+                user_id=user_id, contents="timeout", task_complexity=TaskComplexity.SIMPLE
+            ),
+            timeout=0.05,
+        )
+
+    # Reserva liberada apos o timeout.
+    assert repo.global_count == 0
+    assert repo.usage.get(str(user_id), {}).get("messages", 0) == 0
+    assert provider.call_count == 1
+
+    # Uma nova requisicao pode prosseguir (contador nao ficou travado).
+    provedor_ok = _MockProvider(provider_id="ok")
+    gateway_ok = AIGateway(
+        router=LLMRouter(providers=[provedor_ok]),
+        repository=repo,
+        daily_message_limit=10,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    resposta = await gateway_ok.complete(
+        user_id=user_id, contents="depois do timeout", task_complexity=TaskComplexity.SIMPLE
+    )
+    assert resposta is not None
+    assert repo.global_count == 1
+
+
+@pytest.mark.asyncio
+async def test_integridade_contadores_apos_falhas() -> None:
+    """Contadores permanecem consistentes apos sucessos e falhas (sem duplicacao)."""
+    repo = _FakeRepository()
+    repo.global_limit = 100
+    provedor_ok = _MockProvider(provider_id="ok")
+    provedor_falha = _MockProvider(
+        provider_id="fail", fail_with=AIProviderUnavailable("fail", "indisponível")
+    )
+    gateway_ok = AIGateway(
+        router=LLMRouter(providers=[provedor_ok]),
+        repository=repo,
+        daily_message_limit=100,
+        daily_evaluation_limit=100,
+        global_limit=100,
+    )
+    gateway_fail = AIGateway(
+        router=LLMRouter(providers=[provedor_falha]),
+        repository=repo,
+        daily_message_limit=100,
+        daily_evaluation_limit=100,
+        global_limit=100,
+    )
+    user_id = uuid4()
+
+    await gateway_ok.complete(
+        user_id=user_id, contents="ok 1", task_complexity=TaskComplexity.SIMPLE
+    )
+    assert repo.global_count == 1
+
+    with pytest.raises(AIGatewayError):
+        await gateway_fail.complete(
+            user_id=user_id, contents="falha", task_complexity=TaskComplexity.SIMPLE
+        )
+    assert repo.global_count == 1  # falha nao acumulou (reserva liberada)
+
+    await gateway_ok.complete(
+        user_id=user_id, contents="ok 2", task_complexity=TaskComplexity.SIMPLE
+    )
+    assert repo.global_count == 2
+
+
+@pytest.mark.asyncio
+async def test_duas_conexoes_ultima_unidade_cota_individual() -> None:
+    """Duas conexoes SQLite disputando a ultima unidade: so uma consome."""
+    gateway, engine = _make_sqlite_gateway(
+        daily_message_limit=1,
+        daily_evaluation_limit=10,
+        global_limit=1000,
+    )
+    user_id = uuid4()
+    _insert_users(engine, [user_id])
+    try:
+        resultados = await asyncio.gather(
+            *[
+                gateway.complete(
+                    user_id=user_id,
+                    contents=f"mensagem {i}",
+                    task_complexity=TaskComplexity.SIMPLE,
+                )
+                for i in range(2)
+            ],
+            return_exceptions=True,
+        )
+    finally:
+        engine.dispose()
+
+    sucessos = [r for r in resultados if not isinstance(r, Exception)]
+    falhas = [r for r in resultados if isinstance(r, Exception)]
+    assert len(sucessos) == 1, f"esperava 1 sucesso, obteve {len(sucessos)}"
+    assert len(falhas) == 1, f"esperava 1 rejeicao, obteve {len(falhas)}"
+    assert all(isinstance(r, QuotaExceededError) for r in falhas)
+
 # Testes de cache (expiração)
 # ---------------------------------------------------------------------------
 

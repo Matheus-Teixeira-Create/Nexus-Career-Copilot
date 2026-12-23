@@ -90,11 +90,15 @@ class AIUsageRepository:
         session = self._session_factory()
         try:
             dialect = session.get_bind().dialect.name
-            # SQLite não suporta SELECT ... FOR UPDATE; nele a gravação é
-            # serializada pelo próprio banco (um escritor por vez).
-            # PostgreSQL usa SELECT ... FOR UPDATE para bloquear as linhas
-            # de contador até o commit.
-            session.begin()
+            # Adquire o bloqueio de escrita ANTES de ler os contadores.
+            # SQLite nao suporta SELECT ... FOR UPDATE; BEGIN IMMEDIATE
+            # serializa gravacoes (um escritor por vez) e e suficiente.
+            # PostgreSQL usa BEGIN e SELECT ... FOR UPDATE para travar as
+            # linhas de contador ate o commit/rollback.
+            if dialect == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
+            else:
+                session.execute(text("BEGIN"))
             try:
                 # Garante e lê a linha do contador individual do usuário.
                 individual_count = self._read_quota_counter(
@@ -117,12 +121,12 @@ class AIUsageRepository:
                 # Verifica limites ANTES de gravar.
                 if global_count >= global_limit:
                     raise GlobalQuotaExceededError(
-                        "A cota global de IA foi esgotada para hoje. A IA volta amanha."
+                        "A cota global de IA foi esgotada para hoje. A IA volta amanhã."
                     )
 
                 if individual_count >= individual_limit:
                     raise QuotaExceededError(
-                        "Limite de IA atingido para hoje. A IA volta amanha."
+                        "Limite de IA atingido para hoje. A IA volta amanhã."
                     )
 
                 # Persiste o registro de uso.
@@ -188,10 +192,38 @@ class AIUsageRepository:
     ) -> int:
         """Garante a existencia da linha de contador e retorna o valor atual.
 
-        Em PostgreSQL (for_update=True) bloqueia a linha com FOR UPDATE;
-        no SQLite o bloqueio e fornecido por BEGIN IMMEDIATE.
+        A criacao e idempotente: usa ``INSERT ... ON CONFLICT DO NOTHING``
+        sobre a restricao UNIQUE (user_id, quota_type, utc_day), de modo que
+        duas transacoes concorrentes disputando a criacao do mesmo contador
+        nao geram erro nem linhas duplicadas. Em PostgreSQL (for_update=True)
+        bloqueia a linha com FOR UPDATE; no SQLite o bloqueio e fornecido
+        pelo ``BEGIN IMMEDIATE`` iniciado pelo chamador.
         """
-        lock_clause = "FOR UPDATE" if for_update else ""
+        # Cria o contador se ainda nao existir, sem falhar em caso de
+        # concorrencia (ON CONFLICT DO NOTHING respeita a UNIQUE existente).
+        session.execute(
+            text(
+                """
+                INSERT INTO ai_daily_quota (
+                    id, user_id, quota_type, utc_day, count,
+                    created_at, updated_at
+                ) VALUES (
+                    :id, :user_id, :quota_type, :utc_day, 0,
+                    :created_at, :updated_at
+                )
+                ON CONFLICT (user_id, quota_type, utc_day) DO NOTHING
+                """
+            ),
+            {
+                "id": str(uuid4()),
+                "user_id": str(user_id),
+                "quota_type": quota_type,
+                "utc_day": utc_day,
+                "created_at": datetime.now(timezone.utc),
+                "updated_at": datetime.now(timezone.utc),
+            },
+        )
+        lock_clause = " FOR UPDATE" if for_update else ""
         row = session.execute(
             text(
                 f"""
@@ -209,46 +241,6 @@ class AIUsageRepository:
                 "utc_day": utc_day,
             },
         ).scalar()
-
-        if row is None:
-            session.execute(
-                text(
-                    """
-                    INSERT INTO ai_daily_quota (
-                        id, user_id, quota_type, utc_day, count,
-                        created_at, updated_at
-                    ) VALUES (
-                        :id, :user_id, :quota_type, :utc_day, 0,
-                        :created_at, :updated_at
-                    )
-                    """,
-                ),
-                {
-                    "id": str(uuid4()),
-                    "user_id": str(user_id),
-                    "quota_type": quota_type,
-                    "utc_day": utc_day,
-                    "created_at": datetime.now(timezone.utc),
-                    "updated_at": datetime.now(timezone.utc),
-                },
-            )
-            row = session.execute(
-                text(
-                    f"""
-                    SELECT count
-                    FROM ai_daily_quota
-                    WHERE user_id = :user_id
-                      AND quota_type = :quota_type
-                      AND utc_day = :utc_day
-                    {lock_clause}
-                    """
-                ),
-                {
-                    "user_id": str(user_id),
-                    "quota_type": quota_type,
-                    "utc_day": utc_day,
-                },
-            ).scalar()
 
         return int(row or 0)
 
@@ -277,6 +269,154 @@ class AIUsageRepository:
                 "updated_at": datetime.now(timezone.utc),
             },
         )
+
+    def reserve_quota_atomically(
+        self,
+        *,
+        user_id: UUID,
+        task_complexity: TaskComplexity,
+        utc_day: date,
+        daily_message_limit: int,
+        daily_evaluation_limit: int,
+        global_limit: int,
+    ) -> None:
+        """Reserva uma unidade de cota ANTES da chamada ao provedor.
+
+        Bloqueia os contadores (individual e global), verifica os limites e
+        incrementa ambos os contadores de forma atomica. Se qualquer limite
+        estiver esgotado, a transacao e revertida e a excecao adequada e
+        lancada sem que nenhuma unidade seja consumida.
+        """
+        from app.services.ai_gateway import (
+            GlobalQuotaExceededError,
+            QuotaExceededError,
+        )
+
+        if task_complexity == TaskComplexity.SIMPLE:
+            quota_type = _QUOTA_TYPE_MESSAGES
+            individual_limit = daily_message_limit
+        else:
+            quota_type = _QUOTA_TYPE_EVALUATIONS
+            individual_limit = daily_evaluation_limit
+
+        session = self._session_factory()
+        try:
+            dialect = session.get_bind().dialect.name
+            if dialect == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
+            else:
+                session.execute(text("BEGIN"))
+            try:
+                individual_count = self._read_quota_counter(
+                    session,
+                    user_id=user_id,
+                    quota_type=quota_type,
+                    utc_day=utc_day,
+                    for_update=(dialect == "postgresql"),
+                )
+                global_count = self._read_quota_counter(
+                    session,
+                    user_id=GLOBAL_QUOTA_USER_ID,
+                    quota_type=_QUOTA_TYPE_GLOBAL,
+                    utc_day=utc_day,
+                    for_update=(dialect == "postgresql"),
+                )
+
+                if global_count >= global_limit:
+                    raise GlobalQuotaExceededError(
+                        "A cota global de IA foi esgotada para hoje. A IA volta amanhã."
+                    )
+                if individual_count >= individual_limit:
+                    raise QuotaExceededError(
+                        "Limite de IA atingido para hoje. A IA volta amanhã."
+                    )
+
+                self._increment_quota_counter(
+                    session,
+                    user_id=user_id,
+                    quota_type=quota_type,
+                    utc_day=utc_day,
+                )
+                self._increment_quota_counter(
+                    session,
+                    user_id=GLOBAL_QUOTA_USER_ID,
+                    quota_type=_QUOTA_TYPE_GLOBAL,
+                    utc_day=utc_day,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+        finally:
+            session.close()
+
+    def release_quota(
+        self,
+        *,
+        user_id: UUID,
+        quota_type: str,
+        utc_day: date,
+    ) -> None:
+        """Libera (decrementa) uma unidade de cota previamente reservada.
+
+        Usado quando a chamada ao provedor falha definitivamente (erro,
+        timeout ou cancelamento), evitando que contadores fiquem
+        inconsistentes com reservas nao confirmadas.
+        """
+        session = self._session_factory()
+        try:
+            dialect = session.get_bind().dialect.name
+            if dialect == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
+            else:
+                session.execute(text("BEGIN"))
+            try:
+                session.execute(
+                    text(
+                        """
+                        UPDATE ai_daily_quota
+                        SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END,
+                            updated_at = :updated_at
+                        WHERE user_id = :user_id
+                          AND quota_type = :quota_type
+                          AND utc_day = :utc_day
+                        """
+                    ),
+                    {
+                        "user_id": str(user_id),
+                        "quota_type": quota_type,
+                        "utc_day": utc_day,
+                        "updated_at": datetime.now(timezone.utc),
+                    },
+                )
+                session.execute(
+                    text(
+                        """
+                        UPDATE ai_daily_quota
+                        SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END,
+                            updated_at = :updated_at
+                        WHERE user_id = :global_user_id
+                          AND quota_type = :global_type
+                          AND utc_day = :utc_day
+                        """
+                    ),
+                    {
+                        "global_user_id": str(GLOBAL_QUOTA_USER_ID),
+                        "global_type": _QUOTA_TYPE_GLOBAL,
+                        "utc_day": utc_day,
+                        "updated_at": datetime.now(timezone.utc),
+                    },
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+        finally:
+            session.close()
 
     # ------------------------------------------------------------------
     # Registro de uso legado (mantido por compatibilidade)
