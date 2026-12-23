@@ -108,6 +108,18 @@ class LLMRouter:
         last_error: str | None = None
         attempted_models: list[str] = []
 
+        # Popula o cache de modelos gratuitos de cada provedor (consulta ao
+        # catálogo oficial) antes de selecionar modelos, para que
+        # is_model_allowed valide com base em dados reais de preço zero e não
+        # apenas no sufixo ``:free``.
+        for provider in self._providers:
+            try:
+                await provider.check_availability()
+            except Exception:  # noqa: BLE001
+                # Provedor indisponível na verificação inicial; será tratado
+                # como falha durante o roteamento.
+                pass
+
         ordered_providers = self._sorted_providers()
 
         for attempt in range(1, self._max_attempts + 1):

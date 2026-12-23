@@ -39,7 +39,7 @@ from app.services.llm_router import LLMRouter, LLMRouterError
 _logger = logging.getLogger(__name__)
 
 DEFAULT_DAILY_MESSAGE_LIMIT = 20
-DEFAULT_DAILY_EVALUATION_LIMIT = 10
+DEFAULT_DAILY_EVALUATION_LIMIT = 1
 DEFAULT_GLOBAL_LIMIT = 100
 _CACHE_TTL_SECONDS = 3600
 
@@ -122,6 +122,23 @@ class AIGateway:
         if requires_no_training and not consent_for_external_processing:
             raise AIGatewayError(
                 "Consentimento explícito é obrigatório para envio a provedor externo."
+            )
+
+        # Regra obrigatória de privacidade: enquanto não houver evidência
+        # suficiente de que o processamento de currículos atenda aos
+        # requisitos de privacidade do projeto, bloquear o envio de
+        # currículos completos (requires_no_training=True). O cabeçalho ZDR
+        # é um cabeçalho de melhor-esforço e NÃO é garantia contratual de
+        # ausência de treinamento; o consentimento explícito, por si só,
+        # não substitui essa garantia.
+        if requires_no_training:
+            raise AIGatewayError(
+                "O envio de currículos completos a provedores externos está "
+                "temporariamente suspenso: não há evidência suficiente de que o "
+                "processamento atenda aos requisitos de privacidade do projeto "
+                "(o cabeçalho ZDR não é garantia contratual de ausência de "
+                "treinamento). O consentimento explícito, por si só, não "
+                "substitui essa garantia."
             )
 
         await self._check_quotas(user_id, task_complexity)
@@ -235,7 +252,16 @@ class AIGateway:
                 },
             )
             try:
-                self._repository.record_usage(record)
+                self._repository.consume_quota_atomically(
+                    record,
+                    daily_message_limit=self._daily_message_limit,
+                    daily_evaluation_limit=self._daily_evaluation_limit,
+                    global_limit=self._global_limit,
+                )
+            except (QuotaExceededError, GlobalQuotaExceededError):
+                # Cota excedida no momento da gravacao atomica: nao contabiliza
+                # o sucesso e propaga o erro de cota ao chamador.
+                raise
             except Exception as error:  # noqa: BLE001
                 _logger.warning(
                     "Falha ao registrar uso de IA (usuario=%s, tipo=%s).",
@@ -278,8 +304,15 @@ class AIGateway:
         if self._repository is None:
             return
 
-        usage = self._repository.get_user_usage_today(user_id)
-        global_usage = self._repository.get_global_usage_today()
+        usage = {
+            "messages": self._repository.get_user_quota_used_today(
+                user_id, "messages"
+            ),
+            "evaluations": self._repository.get_user_quota_used_today(
+                user_id, "evaluations"
+            ),
+        }
+        global_usage = self._repository.get_global_quota_used_today()
 
         if global_usage >= self._global_limit:
             _logger.warning(
@@ -321,8 +354,15 @@ class AIGateway:
     def get_quota_status(self, user_id: uuid.UUID) -> QuotaStatus | None:
         if self._repository is None:
             return None
-        usage = self._repository.get_user_usage_today(user_id)
-        global_usage = self._repository.get_global_usage_today()
+        usage = {
+            "messages": self._repository.get_user_quota_used_today(
+                user_id, "messages"
+            ),
+            "evaluations": self._repository.get_user_quota_used_today(
+                user_id, "evaluations"
+            ),
+        }
+        global_usage = self._repository.get_global_quota_used_today()
         reset_at = self._repository.get_daily_reset_at()
         return QuotaStatus(
             user_id=user_id,

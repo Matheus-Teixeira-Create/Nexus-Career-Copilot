@@ -65,7 +65,7 @@ def test_from_env_trims_values_and_normalizes_log_level() -> None:
         {
             "APP_ENV": " staging ",
             "LOG_LEVEL": " debug ",
-            "AI_PROVIDER": " local-model ",
+            "AI_PROVIDER": " openrouter ",
             "NEXUS_CLIENT_ID": " client-id ",
             "DATABASE_URL": " postgresql+psycopg://local:secret@localhost/app ",
         }
@@ -73,9 +73,27 @@ def test_from_env_trims_values_and_normalizes_log_level() -> None:
 
     assert settings.app_env == "staging"
     assert settings.log_level == "DEBUG"
-    assert settings.ai_provider == "local-model"
+    assert settings.ai_provider == "openrouter"
     assert settings.nexus_client_id == "client-id"
     assert settings.database_url == "postgresql+psycopg://local:secret@localhost/app"
+
+
+def test_from_env_rejects_invalid_ai_provider() -> None:
+    """AI_PROVIDER deve ser um dos valores explicitamente autorizados."""
+    with pytest.raises(SettingsError, match="AI_PROVIDER inválido"):
+        Settings.from_env(
+            {
+                "APP_ENV": "development",
+                "AI_PROVIDER": "paid-provider",
+            }
+        )
+    with pytest.raises(SettingsError, match="AI_PROVIDER inválido"):
+        Settings.from_env(
+            {
+                "APP_ENV": "development",
+                "AI_PROVIDER": " local-model ",
+            }
+        )
 
 
 def test_from_env_treats_blank_values_as_unset() -> None:

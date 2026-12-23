@@ -6,7 +6,11 @@ Todos os endpoints exigem autenticação e isolamento por usuário.
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from app.api.dependencies import get_current_principal, get_db_session
+from app.api.dependencies import (
+    get_current_principal,
+    get_db_session,
+    require_csrf,
+)
 from app.models.ai_usage import TaskComplexity
 from app.schemas.ai_usage import (
     AICompletionRequest,
@@ -32,13 +36,14 @@ def _get_gateway(request: Request):
 async def ai_complete(
     request: Request,
     payload: AICompletionRequest,
-    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    principal: AuthenticatedPrincipal = Depends(require_csrf),
     session=Depends(get_db_session),
 ) -> AICompletionResponse:
     """Executa uma conclusão de IA através do gateway.
 
     Este é o único ponto de entrada para chamadas de IA no Nexus.
     Todas as chamadas passam por controle de cota, cache e bloqueio de modelos pagos.
+    Protegida por CSRF (usa autenticação baseada em cookies).
     """
     gateway = _get_gateway(request)
 

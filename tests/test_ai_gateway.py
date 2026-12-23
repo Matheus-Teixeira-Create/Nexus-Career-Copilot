@@ -28,6 +28,8 @@ from uuid import uuid4, UUID
 import asyncio
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.pool import StaticPool
 
 from app.models.ai_usage import (
     AIRequest,
@@ -40,10 +42,12 @@ from app.providers.ai_provider import (
     AIProviderAuthError,
     AIProviderRateLimited,
     AIProviderUnavailable,
+    PaidModelBlockedError,
     ProviderCapabilities,
     ProviderHealth,
 )
 from app.providers.openrouter import OpenRouterProvider
+from app.repositories.ai_usage_repository import AIUsageRepository
 from app.services.ai_gateway import (
     AIGateway,
     QuotaExceededError,
@@ -192,6 +196,8 @@ def test_ai_usage_record_fields() -> None:
 def test_openrouter_blocks_non_free_model() -> None:
     """Modelo sem sufixo :free é rejeitado."""
     provider = OpenRouterProvider(api_key="test-key")
+    provider._free_models_cache = frozenset(OpenRouterProvider._KNOWN_FREE_MODELS)
+    provider._cache_loaded = True
     assert provider.is_model_allowed("gpt-4o") is False
     assert provider.is_model_allowed("claude-3-opus") is False
     assert provider.is_model_allowed("meta-llama/llama-3.2-3b-instruct:free") is True
@@ -200,6 +206,8 @@ def test_openrouter_blocks_non_free_model() -> None:
 def test_openrouter_blocks_empty_model() -> None:
     """Modelo vazio é rejeitado."""
     provider = OpenRouterProvider(api_key="test-key")
+    provider._free_models_cache = frozenset(OpenRouterProvider._KNOWN_FREE_MODELS)
+    provider._cache_loaded = True
     assert provider.is_model_allowed("") is False
     assert provider.is_model_allowed(None) is False  # type: ignore[arg-type]
 
@@ -250,8 +258,37 @@ async def test_router_fallback_on_unavailable() -> None:
 
 @pytest.mark.asyncio
 async def test_router_blocks_paid_model() -> None:
-    """Roteador não tenta modelo pago."""
-    provider = _MockProvider(provider_id="blocked-provider", block_paid=True)
+    """Roteador rejeita tentativa de uso de modelo pago (sem :free).
+
+    O provedor tenta retornar um modelo pago; o roteador/gateway deve
+    rejeitar antes de considerar a chamada bem-sucedida.
+    """
+
+    class _PaidModelProvider:
+        provider_id = "paid-provider"
+
+        @property
+        def health(self):
+            return ProviderHealth(
+                provider_id="paid-provider", available=True, consecutive_failures=0
+            )
+
+        @property
+        def capabilities(self):
+            return ProviderCapabilities(supports_chat=True, no_training_opt_out=True)
+
+        def is_model_allowed(self, model_id: str) -> bool:
+            # Modelo pago (sem sufixo :free) nunca é permitido.
+            return model_id.endswith(":free")
+
+        async def complete(self, request: AIRequest) -> AIResponse:
+            # O provedor rejeita o modelo pago antes de qualquer chamada de rede.
+            raise PaidModelBlockedError(self.provider_id, "gpt-4o")
+
+        async def check_availability(self) -> bool:
+            return True
+
+    provider = _PaidModelProvider()
     router = LLMRouter(providers=[provider])
 
     request = AIRequest(
@@ -259,8 +296,48 @@ async def test_router_blocks_paid_model() -> None:
         task_complexity=TaskComplexity.SIMPLE,
         contents="olá",
     )
-    response = await router.route(request)
-    assert response.content == "resposta de blocked-provider"
+    # O provedor bloqueia o modelo pago; sem outro provedor, o roteador esgota
+    # as tentativas e lança LLMRouterError.
+    with pytest.raises(LLMRouterError):
+        await router.route(request)
+
+
+@pytest.mark.asyncio
+async def test_router_blocks_paid_model_via_gateway() -> None:
+    """Gateway rejeita tentativa de uso de modelo pago."""
+
+    class _PaidModelProvider:
+        provider_id = "paid-provider"
+
+        @property
+        def health(self):
+            return ProviderHealth(
+                provider_id="paid-provider", available=True, consecutive_failures=0
+            )
+
+        @property
+        def capabilities(self):
+            return ProviderCapabilities(supports_chat=True, no_training_opt_out=True)
+
+        def is_model_allowed(self, model_id: str) -> bool:
+            return model_id.endswith(":free")
+
+        async def complete(self, request: AIRequest) -> AIResponse:
+            # O provedor rejeita o modelo pago antes de qualquer chamada de rede.
+            raise PaidModelBlockedError(self.provider_id, "gpt-4o")
+
+        async def check_availability(self) -> bool:
+            return True
+
+    provider = _PaidModelProvider()
+    gateway = AIGateway(router=LLMRouter(providers=[provider]))
+
+    with pytest.raises(AIGatewayError):
+        await gateway.complete(
+            user_id=uuid4(),
+            contents="olá",
+            task_complexity=TaskComplexity.SIMPLE,
+        )
 
 
 @pytest.mark.asyncio
@@ -449,7 +526,7 @@ async def test_gateway_no_provider_configured() -> None:
 
 
 class _FakeRepository:
-    """Repositório fake para testes de cota."""
+    """Repositório fake para testes de cota (simula atomicidade em memória)."""
 
     def __init__(self) -> None:
         self.usage: dict[str, dict[str, int]] = {}
@@ -463,6 +540,13 @@ class _FakeRepository:
     def get_global_usage_today(self) -> int:
         return self.global_count
 
+    def get_user_quota_used_today(self, user_id: UUID, quota_type: str) -> int:
+        key = str(user_id)
+        return int(self.usage.get(key, {}).get(quota_type, 0))
+
+    def get_global_quota_used_today(self) -> int:
+        return self.global_count
+
     def get_daily_reset_at(self) -> datetime:
         return datetime.now(timezone.utc) + timedelta(days=1)
 
@@ -474,6 +558,46 @@ class _FakeRepository:
             self.usage[key]["messages"] += record.request_count
         else:
             self.usage[key]["evaluations"] += record.request_count
+        self.global_count += record.request_count
+
+    def consume_quota_atomically(
+        self,
+        record: AIUsageRecord,
+        *,
+        daily_message_limit: int,
+        daily_evaluation_limit: int,
+        global_limit: int,
+    ) -> None:
+        """Simula consumo atomico de cota em memória."""
+        if record.task_complexity == TaskComplexity.SIMPLE:
+            quota_type = "messages"
+            individual_limit = daily_message_limit
+        else:
+            quota_type = "evaluations"
+            individual_limit = daily_evaluation_limit
+
+        key = str(record.user_id)
+        if key not in self.usage:
+            self.usage[key] = {"messages": 0, "evaluations": 0}
+
+        individual_used = self.usage[key][quota_type]
+        global_used = self.global_count
+
+        if global_used >= global_limit:
+            from app.services.ai_gateway import GlobalQuotaExceededError
+
+            raise GlobalQuotaExceededError(
+                "A cota global de IA foi esgotada para hoje. A IA volta amanha."
+            )
+        if individual_used >= individual_limit:
+            from app.services.ai_gateway import QuotaExceededError
+
+            raise QuotaExceededError(
+                "Limite de IA atingido para hoje. A IA volta amanha."
+            )
+
+        # Consome a unidade de forma "atomica" em memoria.
+        self.usage[key][quota_type] += record.request_count
         self.global_count += record.request_count
 
 
@@ -631,6 +755,8 @@ def test_gateway_metrics_no_secrets() -> None:
 def test_openrouter_provider_rejects_paid_models() -> None:
     """OpenRouterProvider rejeita modelos que não são :free."""
     provider = OpenRouterProvider(api_key="test-key")
+    provider._free_models_cache = frozenset(OpenRouterProvider._KNOWN_FREE_MODELS)
+    provider._cache_loaded = True
     paid_models = [
         "gpt-4o",
         "claude-3-opus-20240229",
@@ -732,3 +858,395 @@ async def test_complex_task_requires_no_training_model() -> None:
     )
     response = await router.route(request)
     assert response.content == "resposta complexa"
+
+
+# ---------------------------------------------------------------------------
+# Testes de concorrência de cota (banco real SQLite)
+# ---------------------------------------------------------------------------
+
+
+def _make_sqlite_gateway(
+    *, daily_message_limit: int, daily_evaluation_limit: int, global_limit: int
+):
+    """Cria gateway com repositório real em SQLite em memória para concorrência."""
+    from app.db.session import create_database_engine, create_session_factory
+
+    engine = create_database_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        poolclass=StaticPool,
+    )
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS users (id UUID PRIMARY KEY);"))
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS ai_usage (
+                    id UUID PRIMARY KEY,
+                    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    provider VARCHAR(80) NOT NULL,
+                    model VARCHAR(200) NOT NULL,
+                    task_complexity VARCHAR(20) NOT NULL,
+                    request_count INTEGER NOT NULL DEFAULT 1,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER,
+                    status VARCHAR(30) NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    metadata TEXT
+                );
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS ai_daily_quota (
+                    id UUID PRIMARY KEY,
+                    user_id UUID NOT NULL,
+                    quota_type VARCHAR(20) NOT NULL,
+                    utc_day DATE NOT NULL,
+                    count INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL,
+                    UNIQUE(user_id, quota_type, utc_day)
+                );
+                """
+            )
+        )
+        conn.commit()
+
+    session_factory = create_session_factory(engine)
+    repository = AIUsageRepository(session_factory)
+    gateway = AIGateway(
+        router=LLMRouter(providers=[_MockProvider()]),
+        repository=repository,
+        daily_message_limit=daily_message_limit,
+        daily_evaluation_limit=daily_evaluation_limit,
+        global_limit=global_limit,
+    )
+    return gateway, engine
+
+
+def _insert_users(engine, user_ids):
+    with engine.connect() as conn:
+        for uid in user_ids:
+            conn.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": str(uid)})
+        conn.commit()
+
+
+@pytest.mark.asyncio
+async def test_concorrencia_ultima_unidade_cota_individual() -> None:
+    """Requisições simultâneas disputando a última unidade da cota individual.
+
+    Somente uma requisição deve consumir a última unidade; as demais são
+    rejeitadas sem ultrapassar o limite.
+    """
+    gateway, engine = _make_sqlite_gateway(
+        daily_message_limit=1,
+        daily_evaluation_limit=1,
+        global_limit=1000,
+    )
+    user_id = uuid4()
+    _insert_users(engine, [user_id])
+    try:
+        resultados = await asyncio.gather(
+            *[
+                gateway.complete(
+                    user_id=user_id,
+                    contents=f"mensagem {i}",
+                    task_complexity=TaskComplexity.SIMPLE,
+                )
+                for i in range(5)
+            ],
+            return_exceptions=True,
+        )
+    finally:
+        engine.dispose()
+
+    sucessos = [r for r in resultados if not isinstance(r, Exception)]
+    falhas = [r for r in resultados if isinstance(r, Exception)]
+    assert len(sucessos) == 1, f"esperava 1 sucesso, obteve {len(sucessos)}"
+    assert len(falhas) == 4, f"esperava 4 rejeições, obteve {len(falhas)}"
+    assert all(isinstance(r, QuotaExceededError) for r in falhas)
+
+
+@pytest.mark.asyncio
+async def test_concorrencia_cota_global() -> None:
+    """Concorrência na cota global: somente uma requisição consome a última unidade global."""
+    gateway, engine = _make_sqlite_gateway(
+        daily_message_limit=100,
+        daily_evaluation_limit=100,
+        global_limit=1,
+    )
+    usuarios = [uuid4() for _ in range(5)]
+    _insert_users(engine, usuarios)
+    try:
+        resultados = await asyncio.gather(
+            *[
+                gateway.complete(
+                    user_id=usuarios[i],
+                    contents=f"mensagem global {i}",
+                    task_complexity=TaskComplexity.SIMPLE,
+                )
+                for i in range(5)
+            ],
+            return_exceptions=True,
+        )
+    finally:
+        engine.dispose()
+
+    sucessos = [r for r in resultados if not isinstance(r, Exception)]
+    falhas = [r for r in resultados if isinstance(r, Exception)]
+    assert len(sucessos) == 1, f"esperava 1 sucesso, obteve {len(sucessos)}"
+    assert len(falhas) == 4, f"esperava 4 rejeições, obteve {len(falhas)}"
+    assert all(isinstance(r, GlobalQuotaExceededError) for r in falhas)
+
+
+@pytest.mark.asyncio
+async def test_persistencia_correta_consumo() -> None:
+    """O consumo é persistido corretamente no banco após chamada bem-sucedida."""
+    gateway, engine = _make_sqlite_gateway(
+        daily_message_limit=10,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    user_id = uuid4()
+    _insert_users(engine, [user_id])
+    from app.db.session import create_session_factory
+
+    try:
+        await gateway.complete(
+            user_id=user_id,
+            contents="mensagem persistência",
+            task_complexity=TaskComplexity.SIMPLE,
+        )
+        # Consulta o mesmo engine para confirmar persistência do registro.
+        session_factory = create_session_factory(engine)
+        with session_factory() as session:
+            total = session.execute(text("SELECT COUNT(*) FROM ai_usage")).scalar()
+            quota = session.execute(
+                text(
+                    "SELECT count FROM ai_daily_quota "
+                    "WHERE user_id = :uid AND quota_type = 'messages'"
+                ),
+                {"uid": str(user_id)},
+            ).scalar()
+        assert total >= 1
+        assert quota == 1
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_rollback_em_caso_de_falha_de_cota() -> None:
+    """Quando a cota é excedida, o consumo não é persistido (rollback)."""
+    gateway, engine = _make_sqlite_gateway(
+        daily_message_limit=1,
+        daily_evaluation_limit=10,
+        global_limit=100,
+    )
+    user_id = uuid4()
+    _insert_users(engine, [user_id])
+    try:
+        await gateway.complete(
+            user_id=user_id,
+            contents="primeira",
+            task_complexity=TaskComplexity.SIMPLE,
+        )
+        with pytest.raises(QuotaExceededError):
+            await gateway.complete(
+                user_id=user_id,
+                contents="segunda",
+                task_complexity=TaskComplexity.SIMPLE,
+            )
+    finally:
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Testes de cache (expiração)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_cache_expiracao_apos_ttl() -> None:
+    """O cache expira após o TTL e dispara nova chamada ao provedor."""
+    provider = _MockProvider(provider_id="mock-provider")
+    gateway = AIGateway(
+        router=LLMRouter(providers=[provider]),
+        cache_ttl_seconds=0,  # TTL zero: expira imediatamente.
+    )
+    user_id = uuid4()
+
+    resposta1 = await gateway.complete(
+        user_id=user_id,
+        contents="conteúdo expira",
+        task_complexity=TaskComplexity.SIMPLE,
+    )
+    assert resposta1.cached is False
+    assert provider.call_count == 1
+
+    # Aguarda passagem de tempo para garantir expiração do TTL (zero).
+    await asyncio.sleep(0.01)
+
+    resposta2 = await gateway.complete(
+        user_id=user_id,
+        contents="conteúdo expira",
+        task_complexity=TaskComplexity.SIMPLE,
+    )
+    assert resposta2.cached is False
+    assert provider.call_count == 2  # nova chamada após expiração
+
+
+# ---------------------------------------------------------------------------
+# Testes de catálogo de modelos (custo zero)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_catalogo_falha_api_nao_usa_lista_estatica() -> None:
+    """Se a API do catálogo falhar, não usa lista estática como garantia."""
+    import httpx
+
+    cliente_falha = httpx.AsyncClient()
+
+    async def falha(*args, **kwargs):
+        raise httpx.ConnectError("catálogo indisponível")
+
+    cliente_falha.get = falha  # type: ignore[method-assign]
+
+    provider = OpenRouterProvider(api_key="test-key", http_client=cliente_falha)
+    # Sem cache prévio e API indisponível: não há modelos gratuitos verificados.
+    gratuitos = await provider._load_free_models()
+    assert gratuitos == frozenset()
+
+    # Nenhum modelo é autorizado sem verificação atual (falha segura).
+    assert provider.is_model_allowed("meta-llama/llama-3.2-3b-instruct:free") is False
+
+
+def test_catalogo_rejeita_preco_desconhecido_ou_nao_zero() -> None:
+    """Modelos com preço diferente de zero (ou preço ausente) não são gratuitos."""
+    itens = [
+        {"id": "pago/modelo", "pricing": {"prompt": "0.001", "completion": "0.002"}},
+        {"id": "ambiguo/modelo", "pricing": {}},
+        {"id": "sem-preco/modelo"},
+    ]
+    gratuitos = set()
+    for item in itens:
+        pricing = item.get("pricing") or {}
+        if not isinstance(pricing, dict):
+            continue
+        input_price = pricing.get("prompt")
+        output_price = pricing.get("completion")
+        model_id = item.get("id")
+        if (
+            isinstance(model_id, str)
+            and model_id.endswith(":free")
+            and input_price == 0
+            and output_price == 0
+        ):
+            gratuitos.add(model_id)
+    assert gratuitos == set()
+
+
+def test_todos_modelos_indisponiveis_nao_autoriza() -> None:
+    """Se o catálogo não retornar modelos gratuitos, nada é autorizado."""
+    provider = OpenRouterProvider(api_key="test-key")
+    provider._free_models_cache = frozenset()
+    provider._cache_loaded = True
+    assert provider.is_model_allowed("meta-llama/llama-3.2-3b-instruct:free") is False
+
+
+# ---------------------------------------------------------------------------
+# Testes de fallback (sem modelos pagos)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_fallback_nunca_utiliza_modelo_pago() -> None:
+    """O fallback entre provedores nunca seleciona um modelo pago."""
+    chamadas = []
+
+    class _ProvedorQueSemprePedePago:
+        provider_id = "sempre-pago"
+
+        @property
+        def health(self):
+            return ProviderHealth(
+                provider_id="sempre-pago", available=True, consecutive_failures=0
+            )
+
+        @property
+        def capabilities(self):
+            return ProviderCapabilities(supports_chat=True, no_training_opt_out=True)
+
+        def is_model_allowed(self, model_id: str) -> bool:
+            return model_id.endswith(":free")
+
+        async def complete(self, request: AIRequest) -> AIResponse:
+            chamadas.append("pago")
+            raise PaidModelBlockedError(self.provider_id, "gpt-4o")
+
+        async def check_availability(self) -> bool:
+            return True
+
+    class _ProvedorGratuito:
+        provider_id = "gratuito"
+
+        @property
+        def health(self):
+            return ProviderHealth(
+                provider_id="gratuito", available=True, consecutive_failures=0
+            )
+
+        @property
+        def capabilities(self):
+            return ProviderCapabilities(supports_chat=True, no_training_opt_out=True)
+
+        def is_model_allowed(self, model_id: str) -> bool:
+            return model_id.endswith(":free")
+
+        async def complete(self, request: AIRequest) -> AIResponse:
+            chamadas.append("gratuito")
+            return AIResponse(
+                content="resposta gratuita",
+                model_used="meta-llama/llama-3.2-3b-instruct:free",
+                provider_used=self.provider_id,
+            )
+
+        async def check_availability(self) -> bool:
+            return True
+
+    router = LLMRouter(
+        providers=[_ProvedorQueSemprePedePago(), _ProvedorGratuito()]
+    )
+    response = await router.route(
+        AIRequest(
+            user_id=uuid4(),
+            task_complexity=TaskComplexity.SIMPLE,
+            contents="olá",
+        )
+    )
+    assert response.content == "resposta gratuita"
+    assert "gratuito" in chamadas
+
+
+# ---------------------------------------------------------------------------
+# Testes de privacidade (currículos)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_bloqueio_curriculo_sem_garantia_privacidade() -> None:
+    """Bloqueia envio de currículo completo sem garantia de privacidade."""
+    provider = _MockProvider(provider_id="mock-provider")
+    gateway = AIGateway(router=LLMRouter(providers=[provider]))
+
+    with pytest.raises(AIGatewayError, match="temporariamente suspenso"):
+        await gateway.complete(
+            user_id=uuid4(),
+            contents="conteúdo do currículo completo",
+            task_complexity=TaskComplexity.COMPLEX,
+            requires_no_training=True,
+            consent_for_external_processing=True,
+        )

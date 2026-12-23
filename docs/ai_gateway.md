@@ -54,7 +54,7 @@ AI_FREE_PROVIDERS=openrouter
 
 # Limites de cota por usuário (por dia UTC)
 AI_DAILY_MESSAGE_LIMIT=20
-AI_DAILY_EVALUATION_LIMIT=10
+AI_DAILY_EVALUATION_LIMIT=1
 
 # Cota global compartilhada entre todos os usuários
 AI_GLOBAL_LIMIT=100
@@ -62,6 +62,11 @@ AI_GLOBAL_LIMIT=100
 # Cache inteligente
 AI_CACHE_ENABLED=true
 AI_CACHE_TTL_SECONDS=3600
+
+**`AI_PROVIDER`:** somente o valor `openrouter` é permitido; qualquer outro
+valor é rejeitado na inicialização (validação explícita de provedores
+autorizados, apenas custo zero). Nunca configure provedores pagos nesta
+variável.
 ```
 
 ## Classificação de Complexidade
@@ -81,7 +86,7 @@ O gateway classifica cada tarefa em três níveis:
 | Tipo | Limite padrão | Mensagem ao exceder |
 |------|--------------|---------------------|
 | Mensagens de chat (`simples`) | 20/dia | "A IA volta amanhã" |
-| Avaliações (`media`, `complexa`) | 10/dia | "A IA volta amanhã" |
+| Avaliações (`media`, `complexa`) | 1/dia | "A IA volta amanhã" |
 
 ### Cota global (compartilhada)
 
@@ -89,7 +94,26 @@ O gateway classifica cada tarefa em três níveis:
 |------|--------------|---------------------|
 | Todas as requisições (todos usuários) | 100/dia | "A IA volta amanhã" |
 
-A cota global usa bloqueio atômico no banco de dados, garantindo segurança em requisições simultâneas e múltiplas instâncias.
+O consumo de cota e o registro de uso são feitos como uma única operação
+atômica dentro de uma transação:
+
+- SQLite: inicia-se `BEGIN IMMEDIATE` para obter um bloqueio de escrita
+  imediatamente, serializando escritores e impedindo corridas de cota.
+- PostgreSQL: usa-se `SELECT ... FOR UPDATE` nas linhas de contador da cota
+  dentro da transação, bloqueando-as até o commit/rollback.
+
+Dessa forma, requisições simultâneas disputando a última unidade da cota
+individual ou global nunca a ultrapassam: a segunda requisição enxerga o
+contador já incrementado e é rejeitada antes de gravar o uso. Falhas revertem
+a transação (rollback), evitando contabilização duplicada em retries.
+
+### Gerenciamento de transações
+
+O repositório de uso de IA controla sua própria transação: abre a sessão,
+inicia a transação com o isolamento adequado ao dialeto, confirma
+(`commit`) somente após verificar e gravar o consumo, e desfaz
+(`rollback`) em caso de exceção. Isso garante que o consumo seja persistido
+corretamente sem commits prematuros e sem depender do escopo da requisição HTTP.
 
 ## Estratégia de Fallback
 
@@ -109,11 +133,36 @@ A cota global usa bloqueio atômico no banco de dados, garantindo segurança em 
 
 ### Currículos completos
 
-- Só enviados a provedores com `no_training_opt_out=True` (OpenRouter com ZDR).
-- Exige consentimento explícito (`consent_for_external_processing=True`).
+- O envio de currículos completos a provedores externos está **bloqueado por
+  padrão** (`requires_no_training=True`) enquanto não houver evidência
+  suficiente de que o processamento atenda aos requisitos de privacidade do
+  projeto.
+- O cabeçalho `X-OpenRouter-ZDR` (Zero Data Retention) é um cabeçalho de
+  melhor-esforço e **não é garantia contratual** de ausência de treinamento;
+  por si só, não autoriza o envio de currículos.
+- O consentimento explícito (`consent_for_external_processing=True`) é
+  obrigatório, mas **não substitui** as garantias de privacidade.
 - Conteúdo nunca é registrado em logs.
 - Prompts completos não são armazenados para diagnóstico.
 - Apenas metadados mínimos são persistidos (provedor, modelo, tokens, status).
+
+#### Investigação de privacidade (OpenRouter / modelos gratuitos)
+
+- Fonte oficial: https://openrouter.ai (verificado em 22/12/2026).
+- Condições aplicáveis aos modelos gratuitos: preço $0 para input e output no
+  catálogo oficial; sem SLA de uptime garantido para modelos gratuitos.
+- Política de treinamento: o cabeçalho `X-OpenRouter-ZDR` solicita não
+  retenção de dados quando suportado pelo modelo, mas não constitui garantia
+  contratual de ausência de treinamento nem de não compartilhamento com o
+  provedor do modelo.
+- Retenção de dados: não há evidência suficiente de que o processamento de
+  currículos completos atenda aos requisitos de privacidade do projeto.
+- Possíveis exceções: provedores/modelos podem reter dados para operação,
+  moderação ou melhoria do modelo, conforme seus próprios termos.
+- Garantias efetivamente disponíveis: nenhuma garantia contratual comprovada
+  de ausência de treinamento ou eliminação de dados para currículos enviados.
+  Por isso, o envio de currículos completos permanece bloqueado até que tal
+  evidência exista.
 
 ### API Keys
 
@@ -123,13 +172,26 @@ A cota global usa bloqueio atômico no banco de dados, garantindo segurança em 
 
 ## Garantia de Custo Zero
 
-O custo total da IA é **tecnicamente zero** porque:
+O custo total da IA é mantido **tecnicamente zero** por defesa em profundidade.
+Nenhuma garantia é baseada apenas no sufixo `:free`; a gratuidade é sempre
+comprovada dinamicamente no catálogo oficial do provedor.
 
-1. **Apenas modelos gratuitos**: O adaptador OpenRouter só aceita modelos com sufixo `:free` e preço $0 verificado na API.
-2. **Bloqueio de modelos pagos**: `is_model_allowed()` rejeita qualquer modelo que não termine em `:free`.
-3. **Sem fallback para pagos**: O roteador nunca tenta provedores pagos como alternativa.
-4. **Verificação dinâmica**: Antes de cada chamada, o provedor consulta a API para confirmar preço zero.
-5. **Defesa em profundidade**: Bloqueio existe tanto no provedor quanto no roteador e gateway.
+1. **Apenas modelos verificados como gratuitos**: o adaptador OpenRouter consulta
+   a API do catálogo (`GET /api/v1/models`) e aceita somente modelos com sufixo
+   `:free` **e** preço $0 para input e output.
+2. **Preços desconhecidos são rejeitados**: modelos sem preço informado, com
+   preço diferente de zero ou cuja gratuidade não puder ser verificada são
+   rejeitados antes de qualquer chamada de rede.
+3. **Indisponibilidade do catálogo falha de forma segura**: se a API do
+   catálogo estiver indisponível e não houver cache de consulta anterior
+   bem-sucedida, nenhum modelo é autorizado (a lista estática de modelos
+   conhecidos NÃO é usada como garantia de gratuidade).
+4. **Sem fallback para pagos**: o roteador nunca tenta provedores pagos como
+   alternativa, e provedores que rejeitem modelos pagos são pulados.
+5. **Nenhuma configuração habilita cobrança**: `AI_PROVIDER` é restrito aos
+   valores explicitamente autorizados (apenas `openrouter`).
+6. **Defesa em profundidade**: o bloqueio existe no provedor, no roteador e no
+   gateway.
 
 ## Endpoints da API
 
@@ -149,6 +211,11 @@ Executa uma conclusão de IA através do gateway.
   "use_cache": true
 }
 ```
+
+**Segurança:** esta rota usa autenticação baseada em cookies (`access_token`),
+portanto está protegida por CSRF (mesmo padrão de `require_csrf` usado nas
+demais rotas de escrita). A requisição deve enviar o cookie `csrf_token` e o
+cabeçalho `X-CSRF-Token` com o mesmo valor.
 
 ### `GET /me/ai/quota`
 
@@ -192,8 +259,11 @@ python -m flake8 app/ tests/ --max-line-length=100 --extend-ignore=E203,W503
 
 1. O cache é em memória (não compartilhado entre instâncias).
 2. O OpenRouterProvider requer uma API Key válida para funcionar.
-3. Sem `AI_PROVIDER` configurado, o gateway não está disponível (funcionalidades manuais continuam funcionando).
+3. Sem `AI_PROVIDER` configurado (ou com valor inválido), o gateway não está disponível (funcionalidades manuais continuam funcionando).
 4. Os limites de taxa do OpenRouter variam por modelo e podem mudar sem aviso.
+5. Se a API do catálogo do OpenRouter estiver indisponível e não houver cache de consulta anterior, nenhum modelo é autorizado (falha segura; não há fallback automático).
+6. O envio de currículos completos (`requires_no_training=True`) está bloqueado por padrão enquanto não houver evidência suficiente de privacidade (o cabeçalho ZDR não é garantia contratual).
+7. A atomicidade de cota foi validada com SQLite; a validação em PostgreSQL depende de uma instância de teste (o código usa `SELECT ... FOR UPDATE` compatível com PostgreSQL).
 ┌─────────────────────────────────────────────────────────────┐
 │                      API Routes (/me/ai)                    │
 │  POST /complete   GET /quota      GET /metrics              │

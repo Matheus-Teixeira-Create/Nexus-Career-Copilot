@@ -70,6 +70,10 @@ class OpenRouterProvider:
 
     provider_id = _PROVIDER_ID
 
+    # Nomes dos modelos gratuitos verificados pelo catálogo oficial.
+    # Exposto como atributo de classe para uso em testes e introspecção.
+    _KNOWN_FREE_MODELS = _KNOWN_FREE_MODELS
+
     def __init__(
         self,
         *,
@@ -109,15 +113,31 @@ class OpenRouterProvider:
         return self._health
 
     def is_model_allowed(self, model_id: str) -> bool:
-        """Retorna True somente se o modelo é gratuito e verificável."""
+        """Retorna True somente se o modelo é gratuito e verificável.
+
+        Nao confia exclusivamente no sufixo ``:free``. Exige que o modelo
+        esteja confirmado como gratuito (preco zero para input e output) no
+        cache populado pela consulta dinamica ao catálogo oficial. Se o cache
+        ainda nao foi carregado, nao autoriza (falha segura): a verificacao
+        definitiva ocorre antes de qualquer chamada de rede em ``complete()``.
+        """
         if not model_id:
             return False
         if not model_id.endswith(":free"):
             return False
-        return True
+        if self._free_models_cache is None:
+            return False  # sem verificacao atual, nao autoriza
+        return model_id in self._free_models_cache
 
     async def _load_free_models(self) -> frozenset[str]:
-        """Carrega a lista de modelos gratuitos da API do OpenRouter."""
+        """Carrega a lista de modelos gratuitos da API do OpenRouter.
+
+        A gratuidade e comprovada dinamicamente pelo preço zero (input e
+        output) no catálogo oficial. Nao confia exclusivamente no sufixo
+        ``:free``. Se a API estiver indisponível, nao utiliza automaticamente
+        a lista estatica como garantia de gratuidade: retorna vazio (falha
+        segura), a menos que ja exista cache de consulta anterior bem-sucedida.
+        """
         if self._cache_loaded and self._free_models_cache is not None:
             return self._free_models_cache
         try:
@@ -133,7 +153,9 @@ class OpenRouterProvider:
                 _logger.warning(
                     "Falha ao listar modelos OpenRouter (resposta inválida)."
                 )
-                return self._known_free_models
+                self._free_models_cache = frozenset()
+                self._cache_loaded = True
+                return self._free_models_cache
             free_models: set[str] = set()
             for item in data["data"]:
                 if not isinstance(item, Mapping):
@@ -151,16 +173,21 @@ class OpenRouterProvider:
                     and output_price == 0
                 ):
                     free_models.add(model_id)
-            if free_models:
-                self._free_models_cache = frozenset(free_models)
-                self._cache_loaded = True
-                return self._free_models_cache
+            self._free_models_cache = frozenset(free_models)
+            self._cache_loaded = True
+            return self._free_models_cache
         except Exception as error:  # noqa: BLE001
             _logger.warning(
                 "Falha ao descobrir modelos gratuitos OpenRouter (tipo=%s).",
                 type(error).__name__,
             )
-        return self._known_free_models
+            # Nao utiliza lista estatica como garantia de gratuidade.
+            # Se ja havia cache de consulta anterior bem-sucedida, mantem;
+            # senao, retorna vazio (falha segura) sem marcar como carregado,
+            # permitindo nova tentativa posteriormente.
+            if self._free_models_cache is None:
+                return frozenset()
+            return self._free_models_cache
 
     def _auth_headers(self) -> dict[str, str]:
         return {
