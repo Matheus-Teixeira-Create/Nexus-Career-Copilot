@@ -98,6 +98,9 @@ jobs:
           set -a
           . .env.ci
           set +a
+          # Persistir variáveis para todos os passos subsequentes do GitHub Actions
+          # (cada passo 'run' executa em um shell separado)
+          cat .env.ci >> "$GITHUB_ENV"
 
       - name: Instalar dependências de sistema para o Playwright Chromium
         run: |
