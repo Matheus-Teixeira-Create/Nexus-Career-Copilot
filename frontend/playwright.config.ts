@@ -20,7 +20,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run preview',
+    command: 'npm run dev',
     cwd: '.',
     url: 'http://127.0.0.1:5173',
     timeout: 120 * 1000,

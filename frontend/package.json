@@ -7,11 +7,11 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5173 --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "lint": "tsc --noEmit",
-    "preview": "vite preview --port 5173",
+    "preview": "vite preview --port 5173 --host 127.0.0.1",
     "e2e": "playwright test"
   },
   "dependencies": {
