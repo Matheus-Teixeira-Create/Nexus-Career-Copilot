@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from starlette.types import Message, Receive, Scope, Send
 
+from app.api.routes.ai_usage import router as ai_usage_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.personal_data import router as personal_data_router
 from app.api.routes.saved_jobs import router as saved_jobs_router
@@ -177,6 +178,38 @@ def create_app(
     configured_job_providers = tuple(discovered_providers)
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
     JobSearchService(configured_job_providers)
+    # --- Inicialização do AI Gateway -------------------------------------
+    ai_gateway = None
+    if app_settings.ai_provider:
+        try:
+            from app.providers.openrouter import OpenRouterProvider
+            from app.services.llm_router import LLMRouter
+            from app.services.ai_gateway import AIGateway
+
+            openrouter_provider = OpenRouterProvider(
+                api_key=app_settings.ai_api_key,
+            )
+            llm_router = LLMRouter(
+                providers=[openrouter_provider],
+            )
+            ai_gateway = AIGateway(
+                router=llm_router,
+                repository=None,
+                daily_message_limit=app_settings.ai_daily_message_limit,
+                daily_evaluation_limit=app_settings.ai_daily_evaluation_limit,
+                global_limit=app_settings.ai_global_limit,
+                cache_ttl_seconds=app_settings.ai_cache_ttl_seconds,
+                enable_cache=app_settings.ai_cache_enabled,
+            )
+            if session_factory is not None:
+                from app.repositories.ai_usage_repository import AIUsageRepository
+
+                ai_gateway._repository = AIUsageRepository(session_factory)
+        except Exception as error:  # noqa: BLE001
+            _logger.warning(
+                "Falha ao inicializar AI Gateway (tipo=%s).",
+                type(error).__name__,
+            )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -197,7 +230,9 @@ def create_app(
     application.state.rate_limit_store = auth_rate_limiter.store
     application.state.usage_rate_limiter = usage_rate_limiter
     application.state.job_search_providers = configured_job_providers
+    application.state.ai_gateway = ai_gateway
     application.include_router(auth_router)
+    application.include_router(ai_usage_router)
     application.include_router(personal_data_router)
     application.include_router(saved_jobs_router)
     application.include_router(job_search_router)

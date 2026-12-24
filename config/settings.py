@@ -17,6 +17,9 @@ from app.security.password_policy import PASSWORD_MIN_LENGTH
 _LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _APP_ENVIRONMENTS = frozenset({"development", "test", "staging", "production"})
 _SAME_SITE_VALUES = frozenset({"lax", "strict", "none"})
+# Provedores de IA explicitamente autorizados. Apenas provedores com garantia
+# técnica de custo zero são permitidos; nunca provedores pagos.
+_ALLOWED_AI_PROVIDERS = frozenset({"openrouter"})
 _JWT_SECRET_FORMAT = re.compile(r"[A-Za-z0-9_-]+\Z")
 _KNOWN_PREDICTABLE_FRAGMENTS = (
     b"password",
@@ -109,6 +112,12 @@ class Settings:
     log_level: str = "INFO"
     ai_provider: str | None = None
     ai_api_key: str | None = field(default=None, repr=False)
+    ai_free_providers: str = "openrouter"
+    ai_daily_message_limit: int = 20
+    ai_daily_evaluation_limit: int = 1
+    ai_global_limit: int = 100
+    ai_cache_enabled: bool = True
+    ai_cache_ttl_seconds: int = 3600
     nexus_client_id: str | None = None
     nexus_client_secret: str | None = field(default=None, repr=False)
     nexus_redirect_uri: str | None = None
@@ -144,6 +153,18 @@ class Settings:
     def __post_init__(self) -> None:
         """Exige ambiente explícito também em Settings construído diretamente."""
         self.validate_environment()
+        self._validate_ai_provider()
+
+    def _validate_ai_provider(self) -> None:
+        """Rejeita provedores de IA não autorizados (apenas custo zero)."""
+        if (
+            self.ai_provider is not None
+            and self.ai_provider not in _ALLOWED_AI_PROVIDERS
+        ):
+            allowed = ", ".join(sorted(_ALLOWED_AI_PROVIDERS))
+            raise SettingsError(
+                f"AI_PROVIDER inválido. Escolha um destes valores: {allowed}."
+            )
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Settings":
@@ -222,6 +243,13 @@ class Settings:
             log_level=log_level,
             ai_provider=optional_value("AI_PROVIDER"),
             ai_api_key=optional_value("AI_API_KEY"),
+            ai_free_providers=optional_value("AI_FREE_PROVIDERS") or "openrouter",
+            ai_daily_message_limit=positive_integer("AI_DAILY_MESSAGE_LIMIT", 20),
+            ai_daily_evaluation_limit=positive_integer("AI_DAILY_EVALUATION_LIMIT", 10),
+            ai_global_limit=positive_integer("AI_GLOBAL_LIMIT", 100),
+            ai_cache_enabled=(optional_value("AI_CACHE_ENABLED") or "true").casefold()
+            in {"true", "1", "yes"},
+            ai_cache_ttl_seconds=positive_integer("AI_CACHE_TTL_SECONDS", 3600),
             nexus_client_id=optional_value("NEXUS_CLIENT_ID"),
             nexus_client_secret=optional_value("NEXUS_CLIENT_SECRET"),
             nexus_redirect_uri=optional_value("NEXUS_REDIRECT_URI"),
