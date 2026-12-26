@@ -33,7 +33,16 @@ _MAX_PROVIDER_ATTEMPTS = 3
 
 
 class LLMRouterError(Exception):
-    """Falha do roteador LLM após esgotar todos os provedores/modelos."""
+    """Falha do roteador LLM após esgotar todos os provedores/modelos.
+
+    Preserva a exceção original como ``cause`` para que o adaptador possa
+    distinguir erros permanentes (ex.: modelo pago, auth inválida) de
+    erros transitórios (ex.: rate limiting, provedor indisponível).
+    """
+
+    def __init__(self, message: str, cause: BaseException | None = None) -> None:
+        super().__init__(message)
+        self.cause = cause
 
 
 class LLMRouter:
@@ -106,6 +115,7 @@ class LLMRouter:
         request: AIRequest,
     ) -> AIResponse:
         last_error: str | None = None
+        last_error_exc: BaseException | None = None
         attempted_models: list[str] = []
 
         # Popula o cache de modelos gratuitos de cada provedor (consulta ao
@@ -160,6 +170,7 @@ class LLMRouter:
                     )
                     self._record_provider_failure(provider_id, "modelo_pago_bloqueado")
                     last_error = str(error)
+                    last_error_exc = error
                     continue
 
                 except AIProviderAuthError as error:
@@ -170,6 +181,7 @@ class LLMRouter:
                     )
                     self._record_provider_failure(provider_id, "chave_invalida")
                     last_error = str(error)
+                    last_error_exc = error
                     continue
 
                 except AIProviderRateLimited as error:
@@ -180,6 +192,7 @@ class LLMRouter:
                     )
                     self._record_provider_failure(provider_id, "limite_atingido")
                     last_error = str(error)
+                    last_error_exc = error
                     continue
 
                 except AIProviderUnavailable as error:
@@ -190,6 +203,7 @@ class LLMRouter:
                     )
                     self._record_provider_failure(provider_id, "indisponível")
                     last_error = str(error)
+                    last_error_exc = error
                     continue
 
                 except AIProviderError as error:
@@ -200,6 +214,7 @@ class LLMRouter:
                     )
                     self._record_provider_failure(provider_id, error.code)
                     last_error = str(error)
+                    last_error_exc = error
                     continue
 
             if attempt < self._max_attempts:
@@ -216,7 +231,8 @@ class LLMRouter:
 
         raise LLMRouterError(
             f"Todos os provedores/esgotados após {self._max_attempts} tentativas. "
-            f"Modelos tentados: {attempted_models}. Último erro: {last_error}"
+            f"Modelos tentados: {attempted_models}. Último erro: {last_error}",
+            cause=last_error_exc,
         )
 
     def _select_model_for_provider(

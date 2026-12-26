@@ -73,6 +73,12 @@ class UserORM(Base):
     account_delete_requests: Mapped[list["AccountDeleteRequestORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    agent_tasks: Mapped[list["AgentTaskORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    task_schedules: Mapped[list["TaskScheduleORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -804,3 +810,178 @@ class RateLimitEventORM(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now
     )
+
+
+class AgentTaskORM(Base):
+    """Tarefa persistente executada pelo Nexus Agent, isolada por usuário."""
+
+    __tablename__ = "agent_tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "task_type IN ('job_search', 'compatibility_check', 'draft_preparation', "
+            "'ai_summary', 'maintenance')",
+            name="ck_agent_tasks_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed', 'paused', 'cancelled')",
+            name="ck_agent_tasks_status",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_agent_tasks_attempt_nonnegative"),
+        CheckConstraint(
+            "max_attempts >= 1 AND max_attempts <= 10",
+            name="ck_agent_tasks_max_attempts_range",
+        ),
+        CheckConstraint("ai_calls_count >= 0", name="ck_agent_tasks_ai_calls_nonnegative"),
+        CheckConstraint("version >= 1", name="ck_agent_tasks_version_positive"),
+        Index("ix_agent_tasks_user_created", "user_id", "created_at"),
+        Index("ix_agent_tasks_status_next_run", "status", "next_run_at"),
+        Index("ix_agent_tasks_status_lease", "status", "lease_expires_at"),
+        Index(
+            "uq_agent_tasks_user_idempotency_key",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    task_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(160))
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    result_summary: Mapped[dict | None] = mapped_column(JSON)
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=text("3")
+    )
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_id: Mapped[str | None] = mapped_column(String(80))
+    approved_by_user: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    requires_ai: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    ai_calls_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="agent_tasks")
+    activities: Mapped[list["TaskActivityORM"]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="TaskActivityORM.occurred_at",
+    )
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class TaskActivityORM(Base):
+    """Histórico append-only das atividades técnicas de execução das tarefas."""
+
+    __tablename__ = "task_activities"
+    __table_args__ = (
+        CheckConstraint(
+            "activity_type IN ('created', 'queued', 'started', 'completed', 'failed', "
+            "'retry_scheduled', 'paused', 'resumed', 'cancelled', 'recovered', "
+            "'ai_skipped', 'ai_called', 'ai_failed', 'rate_limited', 'deduplicated')",
+            name="ck_task_activities_type",
+        ),
+        CheckConstraint("attempt_number >= 0", name="ck_task_activities_attempt_nonnegative"),
+        Index("ix_task_activities_task_occurred", "task_id", "occurred_at"),
+        Index("ix_task_activities_user_occurred", "user_id", "occurred_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("agent_tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    activity_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    previous_status: Mapped[str | None] = mapped_column(String(20))
+    new_status: Mapped[str | None] = mapped_column(String(20))
+    result_code: Mapped[str | None] = mapped_column(String(40))
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    attempt_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    task: Mapped[AgentTaskORM] = relationship(back_populates="activities")
+
+
+class TaskScheduleORM(Base):
+    """Agendamento recorrente diário por usuário e tipo de tarefa."""
+
+    __tablename__ = "task_schedules"
+    __table_args__ = (
+        UniqueConstraint("user_id", "task_type", name="uq_task_schedules_user_type"),
+        CheckConstraint(
+            "task_type IN ('job_search', 'compatibility_check', 'draft_preparation', "
+            "'ai_summary', 'maintenance')",
+            name="ck_task_schedules_type",
+        ),
+        CheckConstraint("run_hour >= 0 AND run_hour <= 23", name="ck_task_schedules_hour"),
+        CheckConstraint(
+            "run_minute >= 0 AND run_minute <= 59", name="ck_task_schedules_minute"
+        ),
+        Index("ix_task_schedules_enabled_next_run", "enabled", "next_run_at"),
+        Index("ix_task_schedules_user_id", "user_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    task_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="UTC", server_default="UTC"
+    )
+    run_hour: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=9, server_default=text("9")
+    )
+    run_minute: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    last_window_key: Mapped[str | None] = mapped_column(String(120))
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="task_schedules")

@@ -22,6 +22,7 @@ from app.api.routes.job_search import router as job_search_router
 from app.api.routes.application_drafts import router as application_drafts_router
 from app.api.routes.applications import router as applications_router
 from app.api.routes.nexus import router as nexus_router
+from app.api.routes.tasks import router as tasks_router
 from app.db.session import create_database_engine, create_session_factory
 from app.security.rate_limiting import (
     AuthRateLimitPolicy,
@@ -33,7 +34,10 @@ from app.security.rate_limiting import (
     UsageRateLimitPolicy,
 )
 from app.providers.adzuna import AdzunaProvider
+from app.providers.ai_gateway import AiGatewayPort
 from app.providers.job_search import JobSearchProvider
+from app.services.agent_orchestrator import AgentOrchestrator, OrchestratorPolicy
+from app.services.agent_scheduler import AgentScheduler
 from app.services.job_search_service import JobSearchService
 from config.settings import Settings, SettingsError
 
@@ -116,6 +120,7 @@ def create_app(
     rate_limit_store: RateLimitStore | None = None,
     rate_limit_policy: AuthRateLimitPolicy | None = None,
     job_search_providers: Sequence[JobSearchProvider] = (),
+    ai_gateway: AiGatewayPort | None = None,
 ) -> FastAPI:
     """Cria a aplicação; banco e segredos são configurados pelo ambiente."""
     app_settings = settings or Settings.from_env()
@@ -179,12 +184,12 @@ def create_app(
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
     JobSearchService(configured_job_providers)
     # --- Inicialização do AI Gateway -------------------------------------
-    ai_gateway = None
+    ai_gateway: AiGatewayPort | None = None
     if app_settings.ai_provider:
         try:
             from app.providers.openrouter import OpenRouterProvider
             from app.services.llm_router import LLMRouter
-            from app.services.ai_gateway import AIGateway
+            from app.services.ai_gateway import AIGateway, AIGatewayPortAdapter
 
             openrouter_provider = OpenRouterProvider(
                 api_key=app_settings.ai_api_key,
@@ -192,7 +197,7 @@ def create_app(
             llm_router = LLMRouter(
                 providers=[openrouter_provider],
             )
-            ai_gateway = AIGateway(
+            raw_gateway = AIGateway(
                 router=llm_router,
                 repository=None,
                 daily_message_limit=app_settings.ai_daily_message_limit,
@@ -204,7 +209,12 @@ def create_app(
             if session_factory is not None:
                 from app.repositories.ai_usage_repository import AIUsageRepository
 
-                ai_gateway._repository = AIUsageRepository(session_factory)
+                raw_gateway._repository = AIUsageRepository(session_factory)
+
+            # Wraps na porta exigida pelo orquestrador, preservando todo o
+            # comportamento de cotas, roteamento, fallback, cache e erros do
+            # AIGateway original (Issue #34).
+            ai_gateway = AIGatewayPortAdapter(raw_gateway)
         except Exception as error:  # noqa: BLE001
             _logger.warning(
                 "Falha ao inicializar AI Gateway (tipo=%s).",
@@ -231,6 +241,23 @@ def create_app(
     application.state.usage_rate_limiter = usage_rate_limiter
     application.state.job_search_providers = configured_job_providers
     application.state.ai_gateway = ai_gateway
+    agent_orchestrator = AgentOrchestrator(
+        policy=OrchestratorPolicy(
+            max_concurrent_tasks=app_settings.agent_max_concurrent_tasks,
+            max_attempts=app_settings.agent_max_retry_attempts,
+            base_backoff_seconds=app_settings.agent_retry_base_seconds,
+            max_backoff_seconds=app_settings.agent_retry_max_seconds,
+            lease_seconds=app_settings.agent_task_lease_seconds,
+            max_tasks_per_user_window=app_settings.agent_task_rate_limit_maximum,
+            rate_limit_window_seconds=app_settings.agent_task_rate_limit_window_seconds,
+            max_ai_calls_per_task=app_settings.agent_ai_max_calls_per_task,
+            max_ai_calls_per_user_window=app_settings.agent_ai_rate_limit_maximum,
+        ),
+        ai_gateway=ai_gateway,
+        job_search_providers=configured_job_providers,
+    )
+    application.state.agent_orchestrator = agent_orchestrator
+    application.state.agent_scheduler = AgentScheduler(agent_orchestrator)
     application.include_router(auth_router)
     application.include_router(ai_usage_router)
     application.include_router(personal_data_router)
@@ -239,6 +266,7 @@ def create_app(
     application.include_router(application_drafts_router)
     application.include_router(applications_router)
     application.include_router(nexus_router)
+    application.include_router(tasks_router)
 
     metrics = _RouteMetrics()
     application.state.metrics = metrics

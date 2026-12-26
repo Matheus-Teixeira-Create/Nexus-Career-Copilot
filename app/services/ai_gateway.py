@@ -27,6 +27,13 @@ from app.models.ai_usage import (
     QuotaStatus,
     TaskComplexity,
 )
+from app.providers.ai_gateway import (
+    AiGatewayPermanentError,
+    AiGatewayPort,
+    AiGatewayRequest,
+    AiGatewayResponse,
+    AiGatewayUnavailableError,
+)
 from app.providers.ai_provider import (
     AIProviderAuthError,
     AIProviderRateLimited,
@@ -398,3 +405,169 @@ class AIGateway:
 
     async def close(self) -> None:
         pass
+
+
+class AIGatewayPortAdapter(AiGatewayPort):
+    """Adapta ``AIGateway`` (Issue #34) para a porta ``AiGatewayPort``.
+
+    A implementacao real de ``AIGateway`` expõe ``complete()`` com parametros
+    de usuario/conteudo, enquanto a porta exigida pelo orquestrador usa
+    ``AiGatewayRequest`` (task_type, correlation_id, max_tokens) e retorna
+    ``AiGatewayResponse`` (provider_id, status_code, items_count).
+
+    Este adaptador nao cria uma segunda implementacao do gateway: delega toda
+    a logica de cotas, roteamento, fallback, cache e tratamento de erros para
+    a instancia de ``AIGateway`` recebida no construtor.
+    """
+
+    _UNKNOWN_PROVIDER = "ai-gateway"
+
+    def __init__(self, gateway: AIGateway) -> None:
+        self._gateway = gateway
+
+    # ------------------------------------------------------------------
+    # AiGatewayPort interface
+    # ------------------------------------------------------------------
+
+    @property
+    def provider_id(self) -> str:
+        """Identificador do provedor ativo (ou desconhecido sem roteador)."""
+        try:
+            router_health = self._gateway.get_metrics().get("router_health", {})
+        except Exception:  # pragma: no cover - defensivo
+            router_health = {}
+        if isinstance(router_health, dict) and router_health:
+            # Retorna o primeiro provedor conhecido do roteador.
+            return next(iter(router_health))
+        return self._UNKNOWN_PROVIDER
+
+    @property
+    def is_available(self) -> bool:
+        """Indica se o gateway tem ao menos um provedor configurado."""
+        try:
+            metrics = self._gateway.get_metrics()
+        except Exception:  # pragma: no cover - defensivo
+            return False
+        return bool(metrics.get("router_health"))
+
+    async def execute(
+        self, request: AiGatewayRequest
+    ) -> AiGatewayResponse:
+        """Executa uma chamada controlada à IA via AIGateway.
+
+        Converte ``AiGatewayRequest`` em parametros de ``AIGateway.complete()``
+        e mapeia a resposta ``AIResponse`` para ``AiGatewayResponse``.
+
+        Erros transitórios (provedor indisponível, rate limiting, roteador
+        sem provedores) são classificados como ``AiGatewayUnavailableError``
+        (retryable). Erros permanentes (modelo pago bloqueado, autenticação
+        inválida, cota esgotada, consentimento ausente, conteúdo ausente)
+        são mapeados para ``AiGatewayPermanentError`` (não retryable).
+
+        O ``user_id`` real do request é usado para isolamento de cota.
+        Nunca é sintetizado a partir de ``correlation_id``.
+        """
+        if request.user_id is None:
+            raise AiGatewayPermanentError(
+                code="usuario_nao_identificado"
+            )
+        if not request.contents or not request.contents.strip():
+            raise AiGatewayPermanentError(
+                code="conteudo_ausente"
+            )
+
+        try:
+            response = await self._gateway.complete(
+                user_id=request.user_id,
+                contents=request.contents,
+                task_complexity=TaskComplexity.SIMPLE,
+                requires_no_training=False,
+                consent_for_external_processing=False,
+                max_tokens=request.max_tokens,
+                use_cache=True,
+            )
+        except (QuotaExceededError, GlobalQuotaExceededError) as error:
+            # Cota esgotada: nao se resolve com retry imediato (permanente).
+            raise AiGatewayPermanentError(
+                code="quota_excedida"
+            ) from error
+        except AIGatewayError as error:
+            # O gateway ja envolveu a excecao original em AIGatewayError.
+            # Inspeciona a causa para classificar transitorio vs permanente.
+            cause = error.__cause__
+
+            # Direto: excecao do provedor encapsulada pelo gateway.
+            if isinstance(cause, PaidModelBlockedError):
+                raise AiGatewayPermanentError(
+                    code="modelo_pago_bloqueado"
+                ) from error
+            if isinstance(cause, AIProviderAuthError):
+                raise AiGatewayPermanentError(
+                    code="chave_invalida"
+                ) from error
+            if isinstance(cause, AIProviderRateLimited):
+                raise AiGatewayUnavailableError(
+                    code="limite_atingido"
+                ) from error
+            if isinstance(cause, AIProviderUnavailable):
+                raise AiGatewayUnavailableError(
+                    code="provedor_indisponivel"
+                ) from error
+
+            # Via roteador: LLMRouterError preserva a causa original.
+            if isinstance(cause, LLMRouterError):
+                router_cause = getattr(cause, "cause", None)
+                if isinstance(router_cause, PaidModelBlockedError):
+                    raise AiGatewayPermanentError(
+                        code="modelo_pago_bloqueado"
+                    ) from error
+                if isinstance(router_cause, AIProviderAuthError):
+                    raise AiGatewayPermanentError(
+                        code="chave_invalida"
+                    ) from error
+                if isinstance(router_cause, AIProviderRateLimited):
+                    raise AiGatewayUnavailableError(
+                        code="limite_atingido"
+                    ) from error
+                if isinstance(router_cause, AIProviderUnavailable):
+                    raise AiGatewayUnavailableError(
+                        code="provedor_indisponivel"
+                    ) from error
+                # Causa desconhecida do roteador: transitorio por seguranca.
+                raise AiGatewayUnavailableError(
+                    code="sem_provedores_disponiveis"
+                ) from error
+
+            # Outro AIGatewayError sem causa classificada: transitorio por
+            # padrao (nao mascara falha permanente conhecida).
+            raise AiGatewayUnavailableError(
+                code="erro_provedor_ia"
+            ) from error
+        except LLMRouterError as error:
+            # Roteador falhou antes de envolver em AIGatewayError (raro).
+            router_cause = getattr(error, "cause", None)
+            if isinstance(router_cause, PaidModelBlockedError):
+                raise AiGatewayPermanentError(
+                    code="modelo_pago_bloqueado"
+                ) from error
+            if isinstance(router_cause, AIProviderAuthError):
+                raise AiGatewayPermanentError(
+                    code="chave_invalida"
+                ) from error
+            if isinstance(router_cause, AIProviderRateLimited):
+                raise AiGatewayUnavailableError(
+                    code="limite_atingido"
+                ) from error
+            if isinstance(router_cause, AIProviderUnavailable):
+                raise AiGatewayUnavailableError(
+                    code="provedor_indisponivel"
+                ) from error
+            raise AiGatewayUnavailableError(
+                code="sem_provedores_disponiveis"
+            ) from error
+
+        return AiGatewayResponse(
+            provider_id=response.provider_used,
+            status_code="ok",
+            items_count=1,
+        )
