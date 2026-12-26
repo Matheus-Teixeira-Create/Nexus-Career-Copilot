@@ -1,6 +1,5 @@
 
 
-
 """Testes de integracao entre o adaptador AIGatewayPortAdapter e o AIGateway real.
 
 Usam a implementacao real de AIGateway (Issue #34) envolta pelo adaptador,
