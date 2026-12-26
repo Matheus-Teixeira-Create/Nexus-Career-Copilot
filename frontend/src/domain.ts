@@ -139,3 +139,119 @@ export function activityLabel(activity: NexusActivity): string {
   const reason = activity.reason_code ? MISSING_LABELS[activity.reason_code] : undefined;
   return `${kind} ${result}${reason ? ` · ${reason}` : ''}`;
 }
+
+
+
+export type NotificationCategory = 'jobs' | 'applications' | 'interviews' | 'agent' | 'automations' | 'system';
+
+export type Notification = {
+
+  id: string;
+
+  user_id: string;
+
+  category: NotificationCategory;
+
+  title: string;
+
+  message: string;
+
+  link: string | null;
+
+  metadata: Record<string, unknown>;
+
+  idempotency_key: string | null;
+
+  is_read: boolean;
+
+  read_at: string | null;
+
+  status: string;
+
+  created_at: string;
+
+  updated_at: string;
+
+};
+
+export type NotificationListResponse = {
+
+  items: Notification[];
+
+  offset: number;
+
+  limit: number;
+
+  total: number;
+
+  unread_count: number;
+
+};
+
+export type UnreadCountResponse = {
+
+  unread_count: number;
+
+};
+
+export type NotificationPreference = {
+
+  category: NotificationCategory;
+
+  enabled: boolean;
+
+};
+
+export type AllPreferencesResponse = {
+
+  preferences: Record<NotificationCategory, boolean>;
+
+};
+
+export type PushSubscription = {
+
+  id: string;
+
+  endpoint: string;
+
+  device_name: string | null;
+
+  user_agent: string | null;
+
+  is_active: boolean;
+
+  created_at: string;
+
+  updated_at: string;
+
+  last_used_at: string | null;
+
+};
+
+export type VapidPublicKeyResponse = {
+
+  public_key: string;
+
+};
+
+export type MarkAllReadResponse = {
+
+  marked_count: number;
+
+};
+
+export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategory, string> = {
+
+  jobs: 'Vagas',
+
+  applications: 'Candidaturas',
+
+  interviews: 'Entrevistas',
+
+  agent: 'Agente',
+
+  automations: 'Automações',
+
+  system: 'Sistema',
+
+};

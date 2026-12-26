@@ -1,4 +1,4 @@
-import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User } from './domain';
+import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
 
 
 
@@ -60,33 +60,33 @@ function headersFor(method: string, body: unknown): Headers {
 
 function messageFor(status: number, path?: string): string {
 
-  if (status === 401) return path === '/auth/login' ? 'E-mail ou senha inválidos.' : 'Sua sessão expirou. Entre novamente.';
+  if (status === 401) return path === '/auth/login' ? 'E-mail ou senha inv├ílidos.' : 'Sua sess├úo expirou. Entre novamente.';
 
-  if (status === 400 && path === '/auth/verify-email') return 'Este link de confirmação é inválido ou expirou. Solicite um novo cadastro.';
+  if (status === 400 && path === '/auth/verify-email') return 'Este link de confirma├º├úo ├® inv├ílido ou expirou. Solicite um novo cadastro.';
 
   if (status === 428 && path === '/auth/login') return 'Confirme seu e-mail antes de entrar.';
   if (status === 202 && path === '/auth/register') return 'Cadastro processado. Verifique seu e-mail e confirme antes de entrar.';
-  if (status === 202 && path === '/auth/resend-verification') return 'Se a conta existir e não estiver verificada, um novo link de confirmação foi enviado.';
-  if (status === 202 && path === '/auth/forgot-password') return 'Se existir uma conta com este e-mail, você receberá um link para redefinir a senha. Verifique sua caixa de entrada.';
-  if (status === 400 && path === '/auth/reset-password') return 'Não foi possível redefinir a senha. Verifique o link e tente novamente.';
+  if (status === 202 && path === '/auth/resend-verification') return 'Se a conta existir e n├úo estiver verificada, um novo link de confirma├º├úo foi enviado.';
+  if (status === 202 && path === '/auth/forgot-password') return 'Se existir uma conta com este e-mail, voc├¬ receber├í um link para redefinir a senha. Verifique sua caixa de entrada.';
+  if (status === 400 && path === '/auth/reset-password') return 'N├úo foi poss├¡vel redefinir a senha. Verifique o link e tente novamente.';
 
-  if (status === 403) return 'A validação de segurança falhou. Atualize a página e tente novamente.';
+  if (status === 403) return 'A valida├º├úo de seguran├ºa falhou. Atualize a p├ígina e tente novamente.';
 
-  if (status === 404) return 'Este registro não foi encontrado.';
+  if (status === 404) return 'Este registro n├úo foi encontrado.';
 
-  if (status === 409 && path === '/me/applications') return 'Já existe uma candidatura ativa para esta vaga ou ela foi alterada. Atualize a lista e tente novamente.';
+  if (status === 409 && path === '/me/applications') return 'J├í existe uma candidatura ativa para esta vaga ou ela foi alterada. Atualize a lista e tente novamente.';
 
-  if (status === 409 && path?.startsWith('/me/application-drafts')) return 'O rascunho mudou durante a atualização. Recarregue antes de tentar novamente.';
+  if (status === 409 && path?.startsWith('/me/application-drafts')) return 'O rascunho mudou durante a atualiza├º├úo. Recarregue antes de tentar novamente.';
 
-  if (status === 409) return 'Este registro mudou em outra sessão. Recarregue os dados antes de tentar novamente.';
+  if (status === 409) return 'Este registro mudou em outra sess├úo. Recarregue os dados antes de tentar novamente.';
 
   if (status === 422) return 'Confira os campos informados e tente novamente.';
 
   if (status === 429) return 'Muitas tentativas. Aguarde um pouco e tente novamente.';
 
-  if (status >= 500) return 'A API está temporariamente indisponível. Tente novamente mais tarde.';
+  if (status >= 500) return 'A API est├í temporariamente indispon├¡vel. Tente novamente mais tarde.';
 
-  return 'Não foi possível concluir a solicitação.';
+  return 'N├úo foi poss├¡vel concluir a solicita├º├úo.';
 
 }
 
@@ -112,7 +112,7 @@ async function raw(path: string, method: string, body: unknown, signal?: AbortSi
 
   } catch {
 
-    throw new ApiError(0, 'Não foi possível conectar à API. Confira se o servidor está ativo.');
+    throw new ApiError(0, 'N├úo foi poss├¡vel conectar ├á API. Confira se o servidor est├í ativo.');
 
   }
 
@@ -235,6 +235,54 @@ export const endpoints = {
   deleteAccount: (password: string) =>
     api<void>('/auth/me', { method: 'DELETE', body: { password } }),
 
+  // Notifications
+  notifications: (query = '') =>
+    api<NotificationListResponse>('/me/notifications' + (query ? '?' + query : '')),
+
+  unreadCount: () => api<UnreadCountResponse>('/me/notifications/unread-count'),
+
+  markNotificationRead: (notificationId: string) =>
+    api<void>('/me/notifications/' + notificationId + '/read', { method: 'POST' }),
+
+  markAllNotificationsRead: () =>
+    api<MarkAllReadResponse>('/me/notifications/read-all', { method: 'POST' }),
+
+  notificationPreferences: () =>
+    api<AllPreferencesResponse>('/me/notifications/preferences'),
+
+  updateNotificationPreference: (category: string, enabled: boolean) =>
+    api<NotificationPreference>('/me/notifications/preferences/' + category, {
+      method: 'PATCH',
+      body: { enabled },
+    }),
+
+  vapidPublicKey: () => api<VapidPublicKeyResponse>('/me/notifications/vapid-public-key'),
+
+  pushSubscriptions: () =>
+    api<PushSubscription[]>('/me/notifications/push-subscriptions'),
+
+  registerPushSubscription: (data: {
+    endpoint: string;
+    p256dh_key: string;
+    auth_key: string;
+    device_name?: string | null;
+  }) =>
+    api<PushSubscription>('/me/notifications/push-subscriptions', {
+      method: 'POST',
+      body: data,
+    }),
+
+  removePushSubscription: (subscriptionId: string) =>
+    api<void>('/me/notifications/push-subscriptions/' + subscriptionId, {
+      method: 'DELETE',
+    }),
+
+  deactivatePushSubscription: (subscriptionId: string) =>
+    api<void>(
+      '/me/notifications/push-subscriptions/' + subscriptionId + '/deactivate',
+      { method: 'PATCH' }
+    ),
+
   status: () => api<NexusStatus>('/me/nexus/status'),
 
   activities: (query = '') => api<{ items: NexusActivity[]; offset: number; limit: number }>(`/me/nexus/activities${query}`),
@@ -283,3 +331,7 @@ export const endpoints = {
 
 };
 
+
+
+// Export types for use in other modules
+export type { NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse };

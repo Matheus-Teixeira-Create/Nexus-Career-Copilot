@@ -16,6 +16,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.api.routes.ai_usage import router as ai_usage_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.notifications import router as notifications_router
 from app.api.routes.personal_data import router as personal_data_router
 from app.api.routes.saved_jobs import router as saved_jobs_router
 from app.api.routes.job_search import router as job_search_router
@@ -267,6 +268,7 @@ def create_app(
     application.include_router(applications_router)
     application.include_router(nexus_router)
     application.include_router(tasks_router)
+    application.include_router(notifications_router)
 
     metrics = _RouteMetrics()
     application.state.metrics = metrics

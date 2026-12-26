@@ -962,3 +962,9 @@ export function ActivitiesPage() {
 
 
 
+
+
+// Re-exportar páginas de notificação
+export { NotificationCenterPage } from './notification-pages';
+export { NotificationPreferencesPage } from './notification-pages';
+export { NotificationDevicesPage } from './notification-pages';

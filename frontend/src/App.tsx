@@ -8,7 +8,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 
 import { AuthPage, AuthProvider, useAuth } from './auth';
 
-import { ActivitiesPage, ApplicationDetailPage, ApplicationsPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, ProfilePage, VacancyDetailPage } from './pages';
+import { ActivitiesPage, ApplicationDetailPage, ApplicationsPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, NotificationCenterPage, NotificationDevicesPage, NotificationPreferencesPage, ProfilePage, VacancyDetailPage } from './pages';
 
 import { usePrefersReducedMotion } from './ui';
 
@@ -29,6 +29,8 @@ const navItems = [
   { to: '/candidaturas', label: 'Candidaturas', icon: '↗' },
 
   { to: '/atividades', label: 'Atividades', icon: '⌁' },
+
+  { to: '/notificacoes', label: 'Notificações', icon: '🔔' },
 
 ];
 
