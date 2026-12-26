@@ -137,6 +137,16 @@ class Settings:
     search_rate_limit_window_seconds: int = 60 * 60
     draft_rate_limit_maximum: int = 10
     draft_rate_limit_window_seconds: int = 60 * 60
+    agent_max_concurrent_tasks: int = 4
+    agent_max_retry_attempts: int = 3
+    agent_retry_base_seconds: int = 5
+    agent_retry_max_seconds: int = 300
+    agent_task_lease_seconds: int = 120
+    agent_task_rate_limit_maximum: int = 20
+    agent_task_rate_limit_window_seconds: int = 60 * 60
+    agent_ai_max_calls_per_task: int = 1
+    agent_ai_rate_limit_maximum: int = 10
+    agent_scheduler_enabled: bool = False
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = "lax"
     trusted_proxies: list[str] = field(default_factory=list)
@@ -235,6 +245,16 @@ class Settings:
         if app_env == "production" and raw_cookie_secure.casefold() != "true":
             raise SettingsError("AUTH_COOKIE_SECURE deve ser definido exatamente como true em produção.")
 
+        raw_scheduler_enabled = optional_value("AGENT_SCHEDULER_ENABLED")
+        if raw_scheduler_enabled is None:
+            agent_scheduler_enabled = False
+        elif raw_scheduler_enabled.casefold() in {"true", "1", "yes"}:
+            agent_scheduler_enabled = True
+        elif raw_scheduler_enabled.casefold() in {"false", "0", "no"}:
+            agent_scheduler_enabled = False
+        else:
+            raise SettingsError("AGENT_SCHEDULER_ENABLED deve ser true ou false.")
+
         jwt_issuer = optional_value("JWT_ISSUER") or "nexus-career-copilot"
         jwt_audience = optional_value("JWT_AUDIENCE") or "nexus-career-copilot-client"
 
@@ -269,6 +289,18 @@ class Settings:
             search_rate_limit_window_seconds=positive_integer("SEARCH_RATE_LIMIT_WINDOW_SECONDS", 60 * 60),
             draft_rate_limit_maximum=positive_integer("DRAFT_RATE_LIMIT_MAXIMUM", 10),
             draft_rate_limit_window_seconds=positive_integer("DRAFT_RATE_LIMIT_WINDOW_SECONDS", 60 * 60),
+            agent_max_concurrent_tasks=positive_integer("AGENT_MAX_CONCURRENT_TASKS", 4),
+            agent_max_retry_attempts=positive_integer("AGENT_MAX_RETRY_ATTEMPTS", 3),
+            agent_retry_base_seconds=positive_integer("AGENT_RETRY_BASE_SECONDS", 5),
+            agent_retry_max_seconds=positive_integer("AGENT_RETRY_MAX_SECONDS", 300),
+            agent_task_lease_seconds=positive_integer("AGENT_TASK_LEASE_SECONDS", 120),
+            agent_task_rate_limit_maximum=positive_integer("AGENT_TASK_RATE_LIMIT_MAXIMUM", 20),
+            agent_task_rate_limit_window_seconds=positive_integer(
+                "AGENT_TASK_RATE_LIMIT_WINDOW_SECONDS", 60 * 60
+            ),
+            agent_ai_max_calls_per_task=positive_integer("AGENT_AI_MAX_CALLS_PER_TASK", 1),
+            agent_ai_rate_limit_maximum=positive_integer("AGENT_AI_RATE_LIMIT_MAXIMUM", 10),
+            agent_scheduler_enabled=agent_scheduler_enabled,
             auth_cookie_secure=cookie_secure,
             auth_cookie_samesite=same_site,
             trusted_proxies=trusted_proxies,
