@@ -94,7 +94,11 @@ ALLOWED_PAYLOAD_KEYS: frozenset[str] = frozenset({
     "schedule_id",
     "window_date",
     "trigger",
+    "contents",
 })
+
+# Limite máximo de caracteres para o campo "contents" de tarefas AI_SUMMARY.
+MAX_CONTENTS_LENGTH = 4000
 
 ALLOWED_RESULT_KEYS: frozenset[str] = frozenset({
     "items_count",
@@ -130,6 +134,21 @@ def _is_safe_scalar(value: Any) -> bool:
     return False
 
 
+def _validate_contents(value: Any) -> None:
+    """Valida o campo ``contents``: string não vazia dentro do limite de tamanho."""
+    if value is None:
+        return
+    if not isinstance(value, str):
+        raise TaskValidationError("contents deve ser uma string.")
+    stripped = value.strip()
+    if not stripped:
+        raise TaskValidationError("contents não pode ficar vazio.")
+    if len(stripped) > MAX_CONTENTS_LENGTH:
+        raise TaskValidationError(
+            f"contents excede o limite de {MAX_CONTENTS_LENGTH} caracteres."
+        )
+
+
 def sanitize_task_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
     """Permite apenas referências técnicas seguras; rejeita dados pessoais/prompts."""
     if payload is None:
@@ -142,6 +161,11 @@ def sanitize_task_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
         raise TaskValidationError(f"Chaves não permitidas no payload da tarefa: {keys}.")
     sanitized: dict[str, Any] = {}
     for key, value in payload.items():
+        if key == "contents":
+            _validate_contents(value)
+            if value is not None:
+                sanitized[key] = value
+            continue
         if not _is_safe_scalar(value):
             raise TaskValidationError(f"Valor inválido para a chave '{key}' no payload.")
         if value is not None:

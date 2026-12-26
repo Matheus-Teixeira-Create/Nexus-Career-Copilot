@@ -203,6 +203,19 @@ class AgentOrchestrator:
                 "A tarefa solicitada exige aprovação explícita do usuário."
             )
 
+        # "contents" só é permitido para tarefas do tipo AI_SUMMARY.
+        if "contents" in clean_payload and resolved_type is not TaskType.AI_SUMMARY:
+            raise TaskValidationError(
+                "A chave 'contents' no payload é permitida apenas para tarefas "
+                "do tipo AI_SUMMARY."
+            )
+
+        # AI_SUMMARY exige conteudo real no payload.
+        if resolved_type is TaskType.AI_SUMMARY and "contents" not in clean_payload:
+            raise TaskValidationError(
+                "Tarefas do tipo AI_SUMMARY exigem a chave 'contents' no payload."
+            )
+
         if idempotency_key is not None:
             cleaned_key = idempotency_key.strip()
             if not cleaned_key or len(cleaned_key) > 160:
@@ -858,11 +871,13 @@ class AgentOrchestrator:
                 retryable=False,
                 ai_used=False,
             )
-        # O conteúdo real da tarefa deve vir do payload. Atualmente o
-        # ALLOWED_PAYLOAD_KEYS não inclui "contents", então este campo
-        # estará vazio até que o contrato de payload seja ampliado. Isso
-        # é uma limitação conhecida: não inventamos conteúdo sintético.
         contents = task.payload.get("contents", "") if task.payload else ""
+        if not contents or not contents.strip():
+            raise TaskExecutionError(
+                TaskErrorCode.INVALID_PAYLOAD,
+                retryable=False,
+                ai_used=False,
+            )
         try:
             response = await self.ai_gateway.execute(
                 AiGatewayRequest(

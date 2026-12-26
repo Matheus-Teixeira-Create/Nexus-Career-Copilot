@@ -143,6 +143,7 @@ def test_enqueue_rejects_sensitive_task_without_explicit_approval(db_session) ->
             db_session,
             user_id=user_id,
             task_type=TaskType.AI_SUMMARY,
+            payload={"contents": "conteúdo de teste"},
             approved_by_user=False,
         )
 
@@ -376,6 +377,7 @@ def test_ai_gateway_success_unavailable_and_permanent_failure(db_session) -> Non
         db_session,
         user_id=user_id,
         task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo de teste"},
         approved_by_user=True,
     ).task
     res_ok = asyncio.run(orch_ok.execute_task(db_session, user_id=user_id, task_id=t_ok.id))
@@ -393,6 +395,7 @@ def test_ai_gateway_success_unavailable_and_permanent_failure(db_session) -> Non
         db_session,
         user_id=user_id,
         task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo de teste"},
         approved_by_user=True,
     ).task
     res_down = asyncio.run(
@@ -408,6 +411,7 @@ def test_ai_gateway_success_unavailable_and_permanent_failure(db_session) -> Non
         db_session,
         user_id=user_id,
         task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo de teste"},
         approved_by_user=True,
     ).task
     res_perm = asyncio.run(
@@ -445,3 +449,228 @@ def test_activity_repository_is_append_only() -> None:
     repo = TaskActivityRepository()
     assert not hasattr(repo, "update")
     assert not hasattr(repo, "delete")
+
+
+def test_ai_summary_with_valid_content_passes_through(db_session) -> None:
+    """AI_SUMMARY com conteúdo válido é enfileirado e executado."""
+    user_id = _create_user(db_session)
+    gateway = _FakeAiGateway(available=True)
+    orchestrator = AgentOrchestrator(ai_gateway=gateway)
+
+    task = orchestrator.enqueue_task(
+        db_session,
+        user_id=user_id,
+        task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "Resumir este documento de exemplo."},
+        approved_by_user=True,
+    ).task
+
+    result = asyncio.run(
+        orchestrator.execute_task(db_session, user_id=user_id, task_id=task.id)
+    )
+    assert result is not None
+    assert result.status is TaskStatus.COMPLETED
+    assert len(gateway.calls) == 1
+    assert gateway.calls[0].contents == "Resumir este documento de exemplo."
+    assert gateway.calls[0].user_id == user_id
+    assert gateway.calls[0].correlation_id == str(task.id)
+
+
+def test_ai_summary_without_contents_is_rejected(db_session) -> None:
+    """AI_SUMMARY sem contents no payload é rejeitado no enfileiramento."""
+    user_id = _create_user(db_session)
+    orchestrator = AgentOrchestrator()
+
+    with pytest.raises(TaskValidationError):
+        orchestrator.enqueue_task(
+            db_session,
+            user_id=user_id,
+            task_type=TaskType.AI_SUMMARY,
+            payload={},
+            approved_by_user=True,
+        )
+
+
+def test_ai_summary_with_empty_contents_is_rejected(db_session) -> None:
+    """AI_SUMMARY com contents vazio é rejeitado no enfileiramento."""
+    user_id = _create_user(db_session)
+    orchestrator = AgentOrchestrator()
+
+    with pytest.raises(TaskValidationError):
+        orchestrator.enqueue_task(
+            db_session,
+            user_id=user_id,
+            task_type=TaskType.AI_SUMMARY,
+            payload={"contents": "   "},
+            approved_by_user=True,
+        )
+
+
+def test_ai_summary_with_contents_too_long_is_rejected(db_session) -> None:
+    """AI_SUMMARY com contents excedendo o limite é rejeitado."""
+    user_id = _create_user(db_session)
+    orchestrator = AgentOrchestrator()
+    long_content = "x" * 4001
+
+    with pytest.raises(TaskValidationError):
+        orchestrator.enqueue_task(
+            db_session,
+            user_id=user_id,
+            task_type=TaskType.AI_SUMMARY,
+            payload={"contents": long_content},
+            approved_by_user=True,
+        )
+
+
+def test_contents_rejected_for_non_ai_summary_task(db_session) -> None:
+    """contents em payload de tarefa não-AI_SUMMARY é rejeitado."""
+    user_id = _create_user(db_session)
+    orchestrator = AgentOrchestrator()
+
+    with pytest.raises(TaskValidationError):
+        orchestrator.enqueue_task(
+            db_session,
+            user_id=user_id,
+            task_type=TaskType.JOB_SEARCH,
+            payload={"contents": "conteúdo arbitrário"},
+        )
+
+
+def test_ai_summary_content_reaches_gateway(db_session) -> None:
+    """O conteúdo validado chega ao AI Gateway via adaptador."""
+    user_id = _create_user(db_session)
+    gateway = _FakeAiGateway(available=True)
+    orchestrator = AgentOrchestrator(ai_gateway=gateway)
+
+    content = "Texto real da tarefa para resumo por IA."
+    task = orchestrator.enqueue_task(
+        db_session,
+        user_id=user_id,
+        task_type=TaskType.AI_SUMMARY,
+        payload={"contents": content},
+        approved_by_user=True,
+    ).task
+
+    result = asyncio.run(
+        orchestrator.execute_task(db_session, user_id=user_id, task_id=task.id)
+    )
+    assert result is not None
+    assert result.status is TaskStatus.COMPLETED
+    assert len(gateway.calls) == 1
+    assert gateway.calls[0].contents == content
+    assert gateway.calls[0].user_id == user_id
+
+
+def test_ai_summary_same_user_shares_cota(db_session) -> None:
+    """Duas tarefas AI_SUMMARY do mesmo usuário chamam o gateway separadamente."""
+    user_id = _create_user(db_session)
+    gateway = _FakeAiGateway(available=True)
+    orchestrator = AgentOrchestrator(ai_gateway=gateway)
+
+    task_a = orchestrator.enqueue_task(
+        db_session,
+        user_id=user_id,
+        task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo da tarefa A"},
+        approved_by_user=True,
+    ).task
+    task_b = orchestrator.enqueue_task(
+        db_session,
+        user_id=user_id,
+        task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo da tarefa B"},
+        approved_by_user=True,
+    ).task
+
+    assert task_a.id != task_b.id
+
+    res_a = asyncio.run(
+        orchestrator.execute_task(db_session, user_id=user_id, task_id=task_a.id)
+    )
+    res_b = asyncio.run(
+        orchestrator.execute_task(db_session, user_id=user_id, task_id=task_b.id)
+    )
+
+    assert res_a.status is TaskStatus.COMPLETED
+    assert res_b.status is TaskStatus.COMPLETED
+    assert len(gateway.calls) == 2
+    assert gateway.calls[0].contents == "conteúdo da tarefa A"
+    assert gateway.calls[1].contents == "conteúdo da tarefa B"
+    assert gateway.calls[0].user_id == user_id
+    assert gateway.calls[1].user_id == user_id
+
+
+def test_ai_summary_different_users_isolated(db_session) -> None:
+    """Usuários diferentes mantêm isolamento de conteúdo e identidade."""
+    user_a = _create_user(db_session)
+    user_b = _create_user(db_session)
+    gateway = _FakeAiGateway(available=True)
+    orchestrator = AgentOrchestrator(ai_gateway=gateway)
+
+    task_a = orchestrator.enqueue_task(
+        db_session,
+        user_id=user_a,
+        task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo do usuário A"},
+        approved_by_user=True,
+    ).task
+    task_b = orchestrator.enqueue_task(
+        db_session,
+        user_id=user_b,
+        task_type=TaskType.AI_SUMMARY,
+        payload={"contents": "conteúdo do usuário B"},
+        approved_by_user=True,
+    ).task
+
+    res_a = asyncio.run(
+        orchestrator.execute_task(db_session, user_id=user_a, task_id=task_a.id)
+    )
+    res_b = asyncio.run(
+        orchestrator.execute_task(db_session, user_id=user_b, task_id=task_b.id)
+    )
+
+    assert res_a.status is TaskStatus.COMPLETED
+    assert res_b.status is TaskStatus.COMPLETED
+    assert len(gateway.calls) == 2
+    assert gateway.calls[0].user_id == user_a
+    assert gateway.calls[0].contents == "conteúdo do usuário A"
+    assert gateway.calls[1].user_id == user_b
+    assert gateway.calls[1].contents == "conteúdo do usuário B"
+
+
+def test_sanitize_task_payload_allows_contents_for_ai_summary() -> None:
+    """sanitize_task_payload aceita 'contents' quando presente e válido."""
+    from app.models.task import sanitize_task_payload
+
+    result = sanitize_task_payload({"contents": "texto válido"})
+    assert result == {"contents": "texto válido"}
+
+
+def test_sanitize_task_payload_rejects_empty_contents() -> None:
+    """sanitize_task_payload rejeita 'contents' vazio ou apenas espaços."""
+    from app.models.task import sanitize_task_payload, TaskValidationError
+
+    with pytest.raises(TaskValidationError):
+        sanitize_task_payload({"contents": ""})
+    with pytest.raises(TaskValidationError):
+        sanitize_task_payload({"contents": "   "})
+
+
+def test_sanitize_task_payload_rejects_contents_too_long() -> None:
+    """sanitize_task_payload rejeita 'contents' acima do limite."""
+    from app.models.task import (
+        MAX_CONTENTS_LENGTH,
+        sanitize_task_payload,
+        TaskValidationError,
+    )
+
+    with pytest.raises(TaskValidationError):
+        sanitize_task_payload({"contents": "x" * (MAX_CONTENTS_LENGTH + 1)})
+
+
+def test_sanitize_task_payload_rejects_non_string_contents() -> None:
+    """sanitize_task_payload rejeita 'contents' que não é string."""
+    from app.models.task import sanitize_task_payload, TaskValidationError
+
+    with pytest.raises(TaskValidationError):
+        sanitize_task_payload({"contents": 123})
