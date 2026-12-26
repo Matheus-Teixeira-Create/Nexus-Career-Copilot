@@ -118,3 +118,74 @@ A exclusão de conta está disponível em `DELETE /auth/me` e exige a senha atua
   ```
 
   Isso não altera a política global do computador. Como alternativa, use `\.venv\Scripts\python.exe -m ...` sem ativar o ambiente.
+
+## Notificações e Web Push
+
+O sistema de notificações permite que o usuário receba avisos por categoria (vagas, candidaturas, entrevistas, agente, automações, sistema) via Web Push no navegador.
+
+### Variáveis de ambiente VAPID
+
+As notificações Web Push usam o protocolo VAPID para autenticar o servidor junto ao navegador. Defina as seguintes variáveis de ambiente:
+
+- VAPID_PRIVATE_KEY_PEM: chave privada VAPID (Base64 URL-safe, sem padding). Gere com:
+  python -c "from app.services.push_delivery import generate_vapid_keypair; print(generate_vapid_keypair()[0])"
+  Nunca versionar o valor real.
+- VAPID_PUBLIC_KEY_PEM: chave pública VAPID (Base64 URL-safe, sem padding). É disponibilizada ao frontend pelo endpoint GET /me/notifications/vapid-public-key.
+  Gere com: python -c "from app.services.push_delivery import generate_vapid_keypair; print(generate_vapid_keypair()[1])"
+- VAPID_SUBJECT: assunto (mailto ou URL) usado nas claims VAPID. Padrão: mailto:nexus@career-copilot.local.
+
+Sem as chaves VAPID configuradas, as notificações internas continuam sendo criadas e exibidas na central, mas a entrega por push não ocorre (a entrada da outbox é marcada como superseded). Isso não afeta a persistência da notificação interna.
+
+### Como habilitar notificações no navegador
+
+1. Acesse a central de notificações (/notificacoes).
+2. Nas preferências, ative as categorias desejadas.
+3. Na tela de dispositivos, registre a inscrição push do navegador (o navegador solicitará permissão para exibir notificações).
+4. Permita as notificações quando o navegador solicitar.
+
+### Requisitos de HTTPS
+
+As inscrições push do WebPush exigem que o endpoint da inscrição use https:// (validadado pelo schema PushSubscriptionRequest). Em produção, sirva o frontend e o backend por HTTPS e defina AUTH_COOKIE_SECURE=true e AUTH_COOKIE_SAMESITE adequadamente.
+
+### Funcionamento do worker e da outbox
+
+As notificações são gravadas imediatamente na tabela 
+otifications (status delivered) e, quando o envio push está habilitado, uma entrada é criada na tabela 
+otification_outbox (status pending).
+
+Um processador de outbox roda periodicamente (a cada 30 segundos) em segundo plano, exceto em ambiente de teste (APP_ENV=test), para não afetar os testes automatizados. Ele:
+
+- Processa entradas com status = 'pending' e 
+ext_attempt_at no passado.
+- Tenta entregar via Web Push para cada inscrição ativa do usuário.
+- Em falha temporária, reagenda com backoff exponencial (1, 5, 30, 120, 720 minutos), até o limite de tentativas (max_attempts = 5), após o qual marca como ailed.
+- Em falha permanente (HTTP 404/410 — inscrição expirada), desativa a inscrição push.
+- Em qualquer caso, a notificação interna **não é apagada nem alterada**: falhas de entrega Web Push nunca impedem a persistência da notificação interna.
+
+### Limitações conhecidas
+
+- Não há envio por WhatsApp ou e-mail; apenas notificações Web Push no navegador.
+- Sem chaves VAPID configuradas, a entrega push não ocorre (a notificação interna continua sendo criada normalmente).
+- Em produção, provedores de busca e automações podem não estar habilitados; categorias sem evento real vinculado (ex.: jobs, utomations, system) não geram notificações automáticas até que haja um evento real associado.
+- O processador de outbox roda em segundo plano apenas quando APP_ENV é diferente de 	est.
+
+### Como executar os testes
+
+Backend:
+`
+python -m pytest
+python -m flake8 app/ tests/ --max-line-length=100 --extend-ignore=E203,W503
+python -m alembic upgrade head
+`
+
+Frontend:
+`
+cd frontend
+npm ci
+npm run build        # tsc --noEmit && vite build
+npx eslint src --ext .ts,.tsx --max-warnings 0
+npm test             # vitest run
+npm run e2e          # playwright test (requer backend rodando na porta 8000)
+`
+
+O E2E exige o backend rodando em http://127.0.0.1:8000 e o Chromium disponível para o Playwright.

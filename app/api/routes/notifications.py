@@ -13,6 +13,7 @@ from app.schemas.notifications import (
     NotificationListResponse,
     NotificationPreferenceResponse,
     NotificationPreferenceUpdate,
+    NotificationResponse,
     PushSubscriptionRequest,
     PushSubscriptionResponse,
     UnreadCountResponse,
@@ -42,13 +43,31 @@ def list_notifications(
 ) -> NotificationListResponse:
     """Lista notificações do usuário autenticado com paginação."""
     items, total = _repo.get_for_user(
-        session, principal.user_id,
+        session, principal.user.id,
         offset=offset, limit=limit,
         category=category, unread_only=unread_only,
     )
-    unread_count = _repo.get_unread_count(session, principal.user_id)
+    unread_count = _repo.get_unread_count(session, principal.user.id)
+    items_out = [
+        NotificationResponse(
+            id=n.id,
+            user_id=n.user_id,
+            category=n.category,
+            title=n.title,
+            message=n.message,
+            link=n.link,
+            metadata=n.metadata_json or {},
+            idempotency_key=n.idempotency_key,
+            is_read=n.is_read,
+            read_at=n.read_at,
+            status=n.status,
+            created_at=n.created_at,
+            updated_at=n.updated_at,
+        )
+        for n in items
+    ]
     return NotificationListResponse(
-        items=items,
+        items=items_out,
         offset=offset,
         limit=limit,
         total=total,
@@ -62,7 +81,7 @@ def unread_count(
     session: Session = Depends(get_db_session),
 ) -> UnreadCountResponse:
     """Retorna a quantidade de notificações não lidas."""
-    count = _repo.get_unread_count(session, principal.user_id)
+    count = _repo.get_unread_count(session, principal.user.id)
     return UnreadCountResponse(unread_count=count)
 
 
@@ -74,7 +93,7 @@ def mark_as_read(
     _: None = Depends(require_csrf),
 ) -> Response:
     """Marca uma notificação específica como lida."""
-    ok = _repo.mark_as_read(session, principal.user_id, notification_id)
+    ok = _repo.mark_as_read(session, principal.user.id, notification_id)
     if not ok:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -91,7 +110,7 @@ def mark_all_as_read(
     _: None = Depends(require_csrf),
 ) -> MarkAllReadResponse:
     """Marca todas as notificações do usuário como lidas."""
-    count = _repo.mark_all_as_read(session, principal.user_id)
+    count = _repo.mark_all_as_read(session, principal.user.id)
     session.commit()
     return MarkAllReadResponse(marked_count=count)
 
@@ -102,8 +121,8 @@ def get_preferences(
     session: Session = Depends(get_db_session),
 ) -> AllPreferencesResponse:
     """Retorna todas as preferências de notificação do usuário."""
-    _repo.ensure_defaults(session, principal.user_id)
-    prefs = _repo.get_preferences(session, principal.user_id)
+    _repo.ensure_defaults(session, principal.user.id)
+    prefs = _repo.get_preferences(session, principal.user.id)
     session.commit()
     return AllPreferencesResponse(preferences=prefs)
 
@@ -125,7 +144,7 @@ def update_preference(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Categoria inválida.",
         )
-    pref = _repo.set_preference(session, principal.user_id, category, payload.enabled)
+    pref = _repo.set_preference(session, principal.user.id, category, payload.enabled)
     session.commit()
     return NotificationPreferenceResponse(
         category=pref.category, enabled=pref.enabled
@@ -159,7 +178,7 @@ def register_push_subscription(
     user_agent = request.headers.get("user-agent")
     sub = _repo.create_subscription(
         session,
-        user_id=principal.user_id,
+        user_id=principal.user.id,
         endpoint=payload.endpoint,
         p256dh_key=payload.p256dh_key,
         auth_key=payload.auth_key,
@@ -185,7 +204,7 @@ def list_push_subscriptions(
     session: Session = Depends(get_db_session),
 ) -> list[PushSubscriptionResponse]:
     """Lista inscrições Web Push ativas do usuário."""
-    subs = _repo.get_subscriptions(session, principal.user_id)
+    subs = _repo.get_subscriptions(session, principal.user.id)
     return [
         PushSubscriptionResponse(
             id=s.id,
@@ -209,7 +228,7 @@ def remove_push_subscription(
     _: None = Depends(require_csrf),
 ) -> Response:
     """Remove uma inscrição Web Push do usuário."""
-    ok = _repo.remove_subscription(session, principal.user_id, subscription_id)
+    ok = _repo.remove_subscription(session, principal.user.id, subscription_id)
     if not ok:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -230,7 +249,7 @@ def deactivate_push_subscription(
     _: None = Depends(require_csrf),
 ) -> Response:
     """Desativa (sem remover) uma inscrição Web Push."""
-    ok = _repo.deactivate_subscription(session, principal.user_id, subscription_id)
+    ok = _repo.deactivate_subscription(session, principal.user.id, subscription_id)
     if not ok:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -118,6 +118,7 @@ class AgentOrchestrator:
         clock: Callable[[], datetime] | None = None,
         worker_id: str = "nexus-agent-worker",
         handlers: dict[TaskType, TaskHandler] | None = None,
+        on_task_outcome: Callable[[AgentTask, str], None] | None = None,
     ) -> None:
         self.policy = policy or OrchestratorPolicy()
         self.tasks = task_repository or TaskRepository()
@@ -128,6 +129,7 @@ class AgentOrchestrator:
         self.worker_id = worker_id[:80]
         self._semaphore = asyncio.Semaphore(max(1, self.policy.max_concurrent_tasks))
         self._handlers: dict[TaskType, TaskHandler] = dict(handlers or {})
+        self._on_task_outcome = on_task_outcome
         self._register_default_handlers()
 
     def register_handler(self, task_type: TaskType, handler: TaskHandler) -> None:
@@ -176,6 +178,22 @@ class AgentOrchestrator:
             occurred_at=self._now(),
         )
         return self.activities.add(session, activity)
+
+    def _notify_task_outcome(self, task: AgentTask, result_code: str) -> None:
+        """Dispara o callback opcional de resultado de tarefa (ex.: notificações).
+
+        O orquestrador não importa o serviço de notificações: o chamador que
+        montar a aplicação é quem injeta o callback, mantendo o acoplamento
+        fraco entre os módulos.
+        """
+        if self._on_task_outcome is None:
+            return
+        try:
+            self._on_task_outcome(task, result_code)
+        except Exception:  # noqa: BLE001
+            _logger.warning(
+                "Falha ao notificar resultado de tarefa (task_id=%s).", task.id
+            )
 
     def enqueue_task(
         self,
@@ -473,6 +491,7 @@ class AgentOrchestrator:
             result_code=outcome.result_code,
             metadata={"items_count": (summary or {}).get("items_count")},
         )
+        self._notify_task_outcome(completed, outcome.result_code)
         _logger.info(
             "Tarefa concluída (task_id=%s, tipo=%s, tentativas=%d).",
             completed.id,
@@ -584,6 +603,7 @@ class AgentOrchestrator:
             error_code=error_code,
             result_code="failed",
         )
+        self._notify_task_outcome(failed, "failed")
         _logger.warning(
             "Tarefa falhou definitivamente (task_id=%s, codigo=%s, tentativas=%d).",
             failed.id,

@@ -34,7 +34,7 @@ class NotificationService:
         send_push: bool = True,
     ) -> UUID:
         if category not in NOTIFICATION_CATEGORIES:
-            raise ValueError(f"Categoria invalida: {category}")
+            raise ValueError(f"Categoria inválida: {category}")
 
         with session_scope(self._session_factory) as session:
             notification = self._repo.create(
@@ -47,10 +47,9 @@ class NotificationService:
                 metadata=metadata,
                 idempotency_key=idempotency_key,
             )
-            session.commit()
-
             if send_push:
                 self._schedule_push(session, notification.id, user_id)
+            session.commit()
 
         return notification.id
 
@@ -100,15 +99,20 @@ class NotificationService:
 
     def mark_as_read(self, *, user_id: UUID, notification_id: UUID) -> bool:
         with session_scope(self._session_factory) as session:
-            return self._repo.mark_as_read(session, user_id, notification_id)
+            result = self._repo.mark_as_read(session, user_id, notification_id)
+            session.commit()
+            return result
 
     def mark_all_as_read(self, *, user_id: UUID) -> int:
         with session_scope(self._session_factory) as session:
-            return self._repo.mark_all_as_read(session, user_id)
+            result = self._repo.mark_all_as_read(session, user_id)
+            session.commit()
+            return result
 
     def get_preferences(self, *, user_id: UUID) -> dict[str, bool]:
         with session_scope(self._session_factory) as session:
             self._repo.ensure_defaults(session, user_id)
+            session.commit()
             return self._repo.get_preferences(session, user_id)
 
     def get_preference(self, *, user_id: UUID, category: str) -> bool:
@@ -117,7 +121,7 @@ class NotificationService:
 
     def set_preference(self, *, user_id: UUID, category: str, enabled: bool) -> None:
         if category not in NOTIFICATION_CATEGORIES:
-            raise ValueError(f"Categoria invalida: {category}")
+            raise ValueError(f"Categoria inválida: {category}")
         with session_scope(self._session_factory) as session:
             self._repo.set_preference(session, user_id, category, enabled)
             session.commit()
@@ -164,11 +168,15 @@ class NotificationService:
 
     def deactivate_subscription(self, *, user_id: UUID, subscription_id: UUID) -> bool:
         with session_scope(self._session_factory) as session:
-            return self._repo.deactivate_subscription(session, user_id, subscription_id)
+            result = self._repo.deactivate_subscription(session, user_id, subscription_id)
+            session.commit()
+            return result
 
     def remove_subscription(self, *, user_id: UUID, subscription_id: UUID) -> bool:
         with session_scope(self._session_factory) as session:
-            return self._repo.remove_subscription(session, user_id, subscription_id)
+            result = self._repo.remove_subscription(session, user_id, subscription_id)
+            session.commit()
+            return result
 
     def process_outbox(self, *, batch_size: int = 50) -> dict[str, int]:
         stats = {"processed": 0, "sent": 0, "failed": 0, "superseded": 0}
@@ -178,7 +186,9 @@ class NotificationService:
             for entry in pending:
                 stats["processed"] += 1
                 success = self._deliver_push(session, entry)
-                if success:
+                if entry.status == "superseded":
+                    stats["superseded"] += 1
+                elif success:
                     stats["sent"] += 1
                 else:
                     stats["failed"] += 1
