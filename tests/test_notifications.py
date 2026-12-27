@@ -121,9 +121,10 @@ def client_factory(database_engine):
 def test_generate_vapid_keypair_formatos_corretos():
     private_b64, public_b64 = generate_vapid_keypair()
 
-    # Privada: Base64 URL-safe de um PEM PKCS8 valido.
-    private_pem = _b64url_decode(private_b64)
-    priv_key = serialization.load_pem_private_key(private_pem, password=None)
+    # Privada: Base64 URL-safe de DER PKCS8 valido (formato aceito por
+    # pywebpush via Vapid.from_string()).
+    private_der = _b64url_decode(private_b64)
+    priv_key = serialization.load_der_private_key(private_der, password=None)
     assert isinstance(priv_key, ec.EllipticCurvePrivateKey)
 
     # Publica: bytes brutos X962 (ponto nao comprimido, 65 bytes, inicia em 0x04).
@@ -170,6 +171,117 @@ def test_vapid_endpoint_configurada(database_engine, client_factory, monkeypatch
     resposta = client.get("/me/notifications/vapid-public-key")
     assert resposta.status_code == 200
     assert resposta.json()["public_key"] == public_b64
+
+
+# ---------------------------------------------------------------------------
+# A1: Integração com pywebpush — formato da chave privada e chamada webpush()
+# ---------------------------------------------------------------------------
+
+def test_generate_vapid_keypair_private_key_is_der_not_pem():
+    """A chave privada gerada deve estar em DER (não PEM) para ser aceita
+    por pywebpush via Vapid.from_string()."""
+    private_b64, public_b64 = generate_vapid_keypair()
+
+    # Deve ser decodificável como Base64 URL-safe
+    private_der = _b64url_decode(private_b64)
+
+    # Deve ser carregável como DER PKCS8 (não como PEM)
+    from cryptography.hazmat.primitives import serialization
+    priv_key = serialization.load_der_private_key(
+        private_der, password=None
+    )
+    from cryptography.hazmat.primitives.asymmetric import ec
+    assert isinstance(priv_key, ec.EllipticCurvePrivateKey)
+
+    # Não deve ser um PEM válido (não começa com -----BEGIN)
+    assert not private_b64.strip().startswith("-----BEGIN")
+
+
+def test_push_delivery_service_passes_correct_key_format(monkeypatch):
+    """PushDeliveryService deve passar a chave privada no formato esperado
+    por pywebpush (Base64 URL-safe de DER, não PEM)."""
+    private_b64, public_b64 = generate_vapid_keypair()
+    monkeypatch.setenv("VAPID_PUBLIC_KEY_PEM", public_b64)
+    monkeypatch.setenv("VAPID_PRIVATE_KEY_PEM", private_b64)
+
+    svc = PushDeliveryService()
+    assert svc.is_configured()
+
+    # A chave privada armazenada deve ser a string Base64 URL-safe de DER,
+    # pronta para ser passada a Vapid.from_string() dentro do pywebpush.
+    assert svc._private_key_b64 == private_b64
+
+
+def test_push_delivery_deliver_calls_webpush_with_correct_params(monkeypatch):
+    """PushDeliveryService.deliver() deve chamar webpush() com os parâmetros
+    corretos, incluindo vapid_private_key no formato aceito pelo pywebpush."""
+    private_b64, public_b64 = generate_vapid_keypair()
+    monkeypatch.setenv("VAPID_PUBLIC_KEY_PEM", public_b64)
+    monkeypatch.setenv("VAPID_PRIVATE_KEY_PEM", private_b64)
+
+    calls = []
+
+    def fake_webpush(subscription_info, data, vapid_private_key,
+                     vapid_claims, ttl):
+        calls.append({
+            "subscription_info": subscription_info,
+            "data": data,
+            "vapid_private_key": vapid_private_key,
+            "vapid_claims": vapid_claims,
+            "ttl": ttl,
+        })
+
+    import pywebpush
+    monkeypatch.setattr(pywebpush, "webpush", fake_webpush)
+
+    svc = PushDeliveryService()
+    result = svc.deliver(
+        endpoint="https://example.com/push/1",
+        p256dh_key="pubkey",
+        auth_key="authkey",
+        payload={"title": "T", "body": "M"},
+    )
+
+    assert result.status == "sent"
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["subscription_info"]["endpoint"] == "https://example.com/push/1"
+    assert call["vapid_private_key"] == private_b64
+    assert call["vapid_claims"]["sub"] == "mailto:nexus@career-copilot.local"
+    assert call["ttl"] == 86400
+
+    # A chave privada passada deve ser decodificável por Vapid.from_string()
+    from py_vapid import Vapid
+    v = Vapid.from_string(call["vapid_private_key"])
+    assert v.private_key is not None
+
+
+def test_push_delivery_deliver_handles_webpush_exception(monkeypatch):
+    """PushDeliveryService.deliver() deve tratar WebPushException corretamente."""
+    private_b64, public_b64 = generate_vapid_keypair()
+    monkeypatch.setenv("VAPID_PUBLIC_KEY_PEM", public_b64)
+    monkeypatch.setenv("VAPID_PRIVATE_KEY_PEM", private_b64)
+
+    class FakeResponse:
+        status_code = 410
+
+    def fake_webpush(*args, **kwargs):
+        raise pywebpush.WebPushException("push failed", response=FakeResponse())
+
+    import pywebpush
+    monkeypatch.setattr(pywebpush, "webpush", fake_webpush)
+
+    svc = PushDeliveryService()
+    result = svc.deliver(
+        endpoint="https://example.com/push/1",
+        p256dh_key="pubkey",
+        auth_key="authkey",
+        payload={"title": "T", "body": "M"},
+    )
+
+    assert result.status == "failed"
+    assert result.error_code == "subscription_invalid"
+    assert result.http_status == 410
 
 
 # ---------------------------------------------------------------------------

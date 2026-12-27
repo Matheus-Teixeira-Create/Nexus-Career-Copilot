@@ -28,7 +28,11 @@ def generate_vapid_keypair() -> tuple[str, str]:
 
     Retorna (chave privada, chave pública) em Base64 URL-safe, sem padding.
 
-    A chave privada é a codificação Base64 URL-safe do PEM PKCS8.
+    A chave privada é a codificação Base64 URL-safe dos bytes DER da chave
+    privada PKCS8. Esse é o formato esperado por ``pywebpush`` via
+    ``Vapid.from_string()`` (que faz ``b64urldecode`` e depois
+    ``load_der_private_key``).
+
     A chave pública é a codificação Base64 URL-safe dos bytes brutos da chave
     pública (ponto não comprimido X962), que é o formato esperado pelo
     navegador (applicationServerKey) e pela API Web Push.
@@ -36,8 +40,8 @@ def generate_vapid_keypair() -> tuple[str, str]:
     private_key = ec.generate_private_key(ec.SECP256R1())
     public_key = private_key.public_key()
 
-    private_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
+    private_der = private_key.private_bytes(
+        encoding=serialization.Encoding.DER,
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     )
@@ -46,22 +50,29 @@ def generate_vapid_keypair() -> tuple[str, str]:
         format=serialization.PublicFormat.UncompressedPoint,
     )
 
-    return _b64url_encode(private_pem), _b64url_encode(public_raw)
+    return _b64url_encode(private_der), _b64url_encode(public_raw)
 
 
-def _load_private_key_pem() -> str | None:
+def _load_vapid_private_key_b64() -> str | None:
     """Carrega a chave privada VAPID do ambiente, lida sob demanda.
+
+    O valor de VAPID_PRIVATE_KEY_PEM já é esperado em Base64 URL-safe dos
+    bytes DER da chave privada. Não há decodificação para PEM: a string é
+    repassada tal qual para ``pywebpush.webpush(vapid_private_key=...)``,
+    que internamente chama ``Vapid.from_string()`` e faz o decodificação
+    Base64 URL-safe seguida de ``load_der_private_key``.
 
     Não depende de valores capturados na importação do módulo.
     """
-    pem_b64 = os.environ.get("VAPID_PRIVATE_KEY_PEM")
-    if not pem_b64:
+    value = os.environ.get("VAPID_PRIVATE_KEY_PEM")
+    if not value:
         return None
     try:
-        return _b64url_decode(pem_b64).decode("utf-8")
+        _b64url_decode(value)
     except Exception:
         logger.warning("VAPID_PRIVATE_KEY_PEM nao esta em Base64 URL-safe valido.")
         return None
+    return value
 
 
 def get_vapid_public_key_b64() -> str | None:
@@ -101,12 +112,12 @@ class PushDeliveryService:
     """Envia notificações Web Push para inscrições ativas."""
 
     def __init__(self) -> None:
-        self._private_key_pem = _load_private_key_pem()
+        self._private_key_b64 = _load_vapid_private_key_b64()
         self._public_key_b64 = get_vapid_public_key_b64()
         self._subject = os.environ.get("VAPID_SUBJECT", _VAPID_SUBJECT_DEFAULT)
 
     def is_configured(self) -> bool:
-        return bool(self._private_key_pem and self._public_key_b64)
+        return bool(self._private_key_b64 and self._public_key_b64)
 
     def deliver(
         self,
@@ -144,8 +155,7 @@ class PushDeliveryService:
                     "keys": {"p256dh": p256dh_key, "auth": auth_key},
                 },
                 data=json.dumps(payload),
-                vapid_private_key=self._private_key_pem,
-                vapid_public_key=self._public_key_b64,
+                vapid_private_key=self._private_key_b64,
                 vapid_claims=vapid_claims,
                 ttl=ttl,
             )
