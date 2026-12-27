@@ -24,6 +24,7 @@ from app.api.routes.job_search import router as job_search_router
 from app.api.routes.application_drafts import router as application_drafts_router
 from app.api.routes.applications import router as applications_router
 from app.api.routes.nexus import router as nexus_router
+from app.api.routes.search_criteria import router as search_criteria_router
 from app.api.routes.tasks import router as tasks_router
 from app.db.session import create_database_engine, create_session_factory
 from app.security.rate_limiting import (
@@ -146,6 +147,7 @@ def create_app(
     rate_limit_policy: AuthRateLimitPolicy | None = None,
     job_search_providers: Sequence[JobSearchProvider] = (),
     ai_gateway: AiGatewayPort | None = None,
+    ai_gateway_service: object | None = None,
 ) -> FastAPI:
     """Cria a aplicação; banco e segredos são configurados pelo ambiente."""
     app_settings = settings or Settings.from_env()
@@ -209,8 +211,9 @@ def create_app(
     # Validar a configuração no startup, sem registrar nenhum provedor implícito.
     JobSearchService(configured_job_providers)
     # --- Inicialização do AI Gateway -------------------------------------
-    ai_gateway: AiGatewayPort | None = None
-    if app_settings.ai_provider:
+    resolved_ai_gateway: AiGatewayPort | None = ai_gateway
+    resolved_ai_gateway_service: object | None = ai_gateway_service
+    if app_settings.ai_provider and resolved_ai_gateway_service is None:
         try:
             from app.providers.openrouter import OpenRouterProvider
             from app.services.llm_router import LLMRouter
@@ -236,15 +239,18 @@ def create_app(
 
                 raw_gateway._repository = AIUsageRepository(session_factory)
 
-            # Wraps na porta exigida pelo orquestrador, preservando todo o
-            # comportamento de cotas, roteamento, fallback, cache e erros do
-            # AIGateway original (Issue #34).
-            ai_gateway = AIGatewayPortAdapter(raw_gateway)
+            resolved_ai_gateway_service = raw_gateway
+            if resolved_ai_gateway is None:
+                # Wraps na porta exigida pelo orquestrador, preservando todo o
+                # comportamento de cotas, roteamento, fallback, cache e erros do
+                # AIGateway original (Issue #34).
+                resolved_ai_gateway = AIGatewayPortAdapter(raw_gateway)
         except Exception as error:  # noqa: BLE001
             _logger.warning(
                 "Falha ao inicializar AI Gateway (tipo=%s).",
                 type(error).__name__,
             )
+    ai_gateway = resolved_ai_gateway
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -275,6 +281,7 @@ def create_app(
     application.state.usage_rate_limiter = usage_rate_limiter
     application.state.job_search_providers = configured_job_providers
     application.state.ai_gateway = ai_gateway
+    application.state.ai_gateway_service = resolved_ai_gateway_service
 
     def _build_task_outcome_notifier() -> Callable[[object, str], None] | None:
         if session_factory is None:
@@ -328,6 +335,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(ai_usage_router)
     application.include_router(personal_data_router)
+    application.include_router(search_criteria_router)
     application.include_router(saved_jobs_router)
     application.include_router(job_search_router)
     application.include_router(application_drafts_router)

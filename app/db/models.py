@@ -88,6 +88,9 @@ class UserORM(Base):
     push_subscriptions: Mapped[list["PushSubscriptionORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
     )
+    search_criteria_sessions: Mapped[list["SearchCriteriaSessionORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -233,6 +236,49 @@ class SearchCriteriaSkillORM(Base):
     position: Mapped[int] = mapped_column(nullable=False, default=0)
 
     criteria: Mapped[SearchCriteriaORM] = relationship(back_populates="skills")
+
+
+class SearchCriteriaSessionORM(Base):
+    """Sessão conversacional de critérios de busca, isolada por usuário."""
+
+    __tablename__ = "search_criteria_sessions"
+    __table_args__ = (
+        Index("ix_search_criteria_sessions_user_updated", "user_id", "updated_at"),
+        CheckConstraint(
+            "status IN ('rascunho', 'aguardando_esclarecimento', "
+            "'pronto_para_confirmar', 'confirmado')",
+            name="ck_search_criteria_sessions_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="rascunho", server_default="rascunho"
+    )
+    messages_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    draft_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    confirmed_snapshot_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    change_history_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    ai_provider_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    ai_model_used: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[UserORM] = relationship(back_populates="search_criteria_sessions")
+
+    __mapper_args__ = {"version_id_col": version}
 
 
 class ProfessionalProfileORM(Base):
