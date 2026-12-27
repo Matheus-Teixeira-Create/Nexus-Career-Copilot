@@ -23,7 +23,9 @@ from app.api.routes.saved_jobs import router as saved_jobs_router
 from app.api.routes.job_search import router as job_search_router
 from app.api.routes.application_drafts import router as application_drafts_router
 from app.api.routes.applications import router as applications_router
+from app.api.routes.conversation import router as conversation_router
 from app.api.routes.nexus import router as nexus_router
+from app.api.routes.preferences import router as preferences_router
 from app.api.routes.search_criteria import router as search_criteria_router
 from app.api.routes.tasks import router as tasks_router
 from app.db.session import create_database_engine, create_session_factory
@@ -336,6 +338,8 @@ def create_app(
     application.include_router(ai_usage_router)
     application.include_router(personal_data_router)
     application.include_router(search_criteria_router)
+    application.include_router(conversation_router)
+    application.include_router(preferences_router)
     application.include_router(saved_jobs_router)
     application.include_router(job_search_router)
     application.include_router(application_drafts_router)

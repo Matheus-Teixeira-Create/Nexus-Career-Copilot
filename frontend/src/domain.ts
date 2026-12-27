@@ -354,3 +354,92 @@ export const CRITERIA_SESSION_STATUS_LABELS: Record<CriteriaSessionStatus, strin
   pronto_para_confirmar: 'Pronto para confirmar',
   confirmado: 'Confirmado',
 };
+
+export type PreferenceSource = 'usuario' | 'perfil' | 'ia_sugerida' | 'criterios' | 'edicao_manual';
+export type PreferenceStatus = 'ativo' | 'pendente_confirmacao' | 'removido';
+
+export type UserPreferenceItem = {
+  id: string;
+  category: string;
+  value: string | string[] | number | null;
+  priority: CriteriaPriority;
+  source: PreferenceSource;
+  status: PreferenceStatus;
+  confidence: number;
+  negated: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UnderstandingSummary = {
+  mandatory: UserPreferenceItem[];
+  flexible: UserPreferenceItem[];
+  pending_confirmation: UserPreferenceItem[];
+  profile_reused_categories: string[];
+  total_active: number;
+  total_pending: number;
+};
+
+export type AssistantMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  intent: string | null;
+  created_at: string;
+};
+
+export type AssistantContradiction = {
+  category: string;
+  previous_value: string;
+  new_value: string;
+  message: string;
+};
+
+export type AssistantQuestion = {
+  category: string;
+  question: string;
+  reason: string;
+};
+
+export type AssistantConversation = {
+  id: string;
+  title: string;
+  version: number;
+  messages: AssistantMessage[];
+  summary: string | null;
+  detected_intent: string | null;
+  contradictions: AssistantContradiction[];
+  questions: AssistantQuestion[];
+  synced_criteria_fields: string[];
+  ai_status: string | null;
+  ai_available: boolean;
+  ai_provider_used: string | null;
+  ai_model_used: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AssistantConversationSummary = {
+  id: string;
+  title: string;
+  version: number;
+  messages_count: number;
+  detected_intent: string | null;
+  updated_at: string;
+};
+
+export const PREFERENCE_CATEGORY_LABELS: Record<string, string> = {
+  ...CRITERIA_FIELD_LABELS,
+  career_goal: 'Objetivo de carreira',
+  company_culture: 'Cultura da empresa',
+  industry: 'Setor / indústria',
+};
+
+export const PREFERENCE_SOURCE_LABELS: Record<PreferenceSource, string> = {
+  usuario: 'Declarado por você',
+  perfil: 'Perfil profissional',
+  ia_sugerida: 'Sugestão da IA',
+  criterios: 'Critérios de busca',
+  edicao_manual: 'Edição manual',
+};

@@ -1,4 +1,4 @@
-import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, Profile, SavedJob, SearchResult, User, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
+import type { NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
 
 
 
@@ -338,6 +338,51 @@ export const endpoints = {
 
   deleteCriteriaConversation: (sessionId: string) =>
     api<void>(`/me/search-criteria/conversations/${sessionId}`, { method: 'DELETE' }),
+
+  // Assistente conversacional central (Issue #58)
+  assistantConversations: () =>
+    api<{ items: AssistantConversationSummary[] }>('/me/assistant/conversations'),
+
+  assistantConversation: (conversationId: string) =>
+    api<AssistantConversation>(`/me/assistant/conversations/${conversationId}`),
+
+  startAssistantConversation: (body: { message?: string; title?: string }) =>
+    api<AssistantConversation>('/me/assistant/conversations', { method: 'POST', body }),
+
+  sendAssistantMessage: (conversationId: string, message: string) =>
+    api<AssistantConversation>(`/me/assistant/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: { message },
+    }),
+
+  deleteAssistantConversation: (conversationId: string) =>
+    api<void>(`/me/assistant/conversations/${conversationId}`, { method: 'DELETE' }),
+
+  // Memória de preferências (Issue #58)
+  preferences: (status?: PreferenceStatus) =>
+    api<{ items: UserPreferenceItem[]; summary: UnderstandingSummary }>(
+      `/me/preferences${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
+
+  createPreference: (body: {
+    category: string;
+    value: unknown;
+    priority: CriteriaPriority;
+    negated?: boolean;
+  }) => api<UserPreferenceItem>('/me/preferences', { method: 'POST', body }),
+
+  updatePreference: (
+    preferenceId: string,
+    body: { value?: unknown; priority?: CriteriaPriority; status?: PreferenceStatus },
+  ) => api<UserPreferenceItem>(`/me/preferences/${preferenceId}`, { method: 'PATCH', body }),
+
+  deletePreference: (preferenceId: string) =>
+    api<void>(`/me/preferences/${preferenceId}`, { method: 'DELETE' }),
+
+  syncPreferencesToCriteria: () =>
+    api<{ synced_fields: string[]; saved_criteria: Criteria }>('/me/preferences/sync-criteria', {
+      method: 'POST',
+    }),
 
   profile: () => api<Profile>('/me/professional-profile'),
 
