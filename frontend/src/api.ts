@@ -1,4 +1,4 @@
-import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User } from './domain';
+import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
 
 
 
@@ -235,6 +235,54 @@ export const endpoints = {
   deleteAccount: (password: string) =>
     api<void>('/auth/me', { method: 'DELETE', body: { password } }),
 
+  // Notifications
+  notifications: (query = '') =>
+    api<NotificationListResponse>('/me/notifications' + (query ? '?' + query : '')),
+
+  unreadCount: () => api<UnreadCountResponse>('/me/notifications/unread-count'),
+
+  markNotificationRead: (notificationId: string) =>
+    api<void>('/me/notifications/' + notificationId + '/read', { method: 'POST' }),
+
+  markAllNotificationsRead: () =>
+    api<MarkAllReadResponse>('/me/notifications/read-all', { method: 'POST' }),
+
+  notificationPreferences: () =>
+    api<AllPreferencesResponse>('/me/notifications/preferences'),
+
+  updateNotificationPreference: (category: string, enabled: boolean) =>
+    api<NotificationPreference>('/me/notifications/preferences/' + category, {
+      method: 'PATCH',
+      body: { enabled },
+    }),
+
+  vapidPublicKey: () => api<VapidPublicKeyResponse>('/me/notifications/vapid-public-key'),
+
+  pushSubscriptions: () =>
+    api<PushSubscription[]>('/me/notifications/push-subscriptions'),
+
+  registerPushSubscription: (data: {
+    endpoint: string;
+    p256dh_key: string;
+    auth_key: string;
+    device_name?: string | null;
+  }) =>
+    api<PushSubscription>('/me/notifications/push-subscriptions', {
+      method: 'POST',
+      body: data,
+    }),
+
+  removePushSubscription: (subscriptionId: string) =>
+    api<void>('/me/notifications/push-subscriptions/' + subscriptionId, {
+      method: 'DELETE',
+    }),
+
+  deactivatePushSubscription: (subscriptionId: string) =>
+    api<void>(
+      '/me/notifications/push-subscriptions/' + subscriptionId + '/deactivate',
+      { method: 'PATCH' }
+    ),
+
   status: () => api<NexusStatus>('/me/nexus/status'),
 
   activities: (query = '') => api<{ items: NexusActivity[]; offset: number; limit: number }>(`/me/nexus/activities${query}`),
@@ -283,3 +331,7 @@ export const endpoints = {
 
 };
 
+
+
+// Export types for use in other modules
+export type { NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse };

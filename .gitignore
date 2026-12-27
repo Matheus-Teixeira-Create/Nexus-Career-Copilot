@@ -44,3 +44,6 @@ fix_auth.py
 backups/
 *.backup
 /package-lock.json
+# Testes artifacts
+frontend/test-results/
+frontend/playwright-report/

@@ -1,12 +1,13 @@
 """Aplicação FastAPI e gerenciamento do ciclo de vida do banco."""
 
 from contextlib import asynccontextmanager
+import asyncio
 import hashlib
 import hmac
 import logging
 import re
 import secrets
-from typing import AsyncIterator, Sequence
+from typing import AsyncIterator, Callable, Sequence
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +17,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.api.routes.ai_usage import router as ai_usage_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.notifications import router as notifications_router
 from app.api.routes.personal_data import router as personal_data_router
 from app.api.routes.saved_jobs import router as saved_jobs_router
 from app.api.routes.job_search import router as job_search_router
@@ -39,6 +41,7 @@ from app.providers.job_search import JobSearchProvider
 from app.services.agent_orchestrator import AgentOrchestrator, OrchestratorPolicy
 from app.services.agent_scheduler import AgentScheduler
 from app.services.job_search_service import JobSearchService
+from app.services.notification_service import NotificationService
 from config.settings import Settings, SettingsError
 
 
@@ -46,6 +49,28 @@ _logger = logging.getLogger(__name__)
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{1,64}\Z")
 _REQUEST_ID_HEADER = "X-Request-ID"
+
+
+async def _run_outbox_processor(
+    session_factory, *, interval_seconds: int = 30
+) -> None:
+    """Processa a outbox de notificações push periodicamente.
+
+    Roda em uma tarefa asyncio própria, fora do ciclo de requisições, para que
+    entregas falhas ou lentas não bloqueiem a API. Persistência e entrega são
+    desacopladas: uma falha de Web Push nunca apaga a notificação interna.
+    """
+    service = NotificationService(session_factory)
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            await asyncio.to_thread(service.process_outbox, batch_size=50)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            _logger.warning(
+                "Falha no processamento da outbox de notificações.", exc_info=True
+            )
 
 
 class _RouteMetrics:
@@ -224,9 +249,18 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.session_factory = session_factory
+        outbox_task: asyncio.Task | None = None
+        if session_factory is not None and app_settings.app_env.casefold() != "test":
+            outbox_task = asyncio.create_task(_run_outbox_processor(session_factory))
         try:
             yield
         finally:
+            if outbox_task is not None:
+                outbox_task.cancel()
+                try:
+                    await outbox_task
+                except asyncio.CancelledError:
+                    pass
             if engine is not None:
                 engine.dispose()
 
@@ -241,6 +275,38 @@ def create_app(
     application.state.usage_rate_limiter = usage_rate_limiter
     application.state.job_search_providers = configured_job_providers
     application.state.ai_gateway = ai_gateway
+
+    def _build_task_outcome_notifier() -> Callable[[object, str], None] | None:
+        if session_factory is None:
+            return None
+
+        def notify(task, result_code: str) -> None:
+            service = NotificationService(session_factory)
+            category = "agent"
+            if result_code == "failed":
+                title = "Tarefa do agente falhou"
+                message = f"A tarefa {task.task_type} falhou definitivamente."
+            else:
+                title = "Tarefa do agente concluída"
+                message = f"A tarefa {task.task_type} foi concluída com êxito."
+            try:
+                service.create_notification(
+                    user_id=task.user_id,
+                    category=category,
+                    title=title,
+                    message=message,
+                    link=f"/tarefas/{task.id}",
+                    idempotency_key=f"agent-task:{task.id}:{result_code}",
+                    send_push=True,
+                )
+            except Exception:  # noqa: BLE001
+                _logger.warning(
+                    "Falha ao criar notificação de resultado de tarefa (task_id=%s).",
+                    task.id,
+                )
+
+        return notify
+
     agent_orchestrator = AgentOrchestrator(
         policy=OrchestratorPolicy(
             max_concurrent_tasks=app_settings.agent_max_concurrent_tasks,
@@ -255,6 +321,7 @@ def create_app(
         ),
         ai_gateway=ai_gateway,
         job_search_providers=configured_job_providers,
+        on_task_outcome=_build_task_outcome_notifier(),
     )
     application.state.agent_orchestrator = agent_orchestrator
     application.state.agent_scheduler = AgentScheduler(agent_orchestrator)
@@ -267,6 +334,7 @@ def create_app(
     application.include_router(applications_router)
     application.include_router(nexus_router)
     application.include_router(tasks_router)
+    application.include_router(notifications_router)
 
     metrics = _RouteMetrics()
     application.state.metrics = metrics

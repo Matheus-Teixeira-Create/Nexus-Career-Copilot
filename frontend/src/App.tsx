@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { useLayoutEffect } from 'react';
 import { gsap } from 'gsap';
 
@@ -9,8 +9,14 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 import { AuthPage, AuthProvider, useAuth } from './auth';
 
 import { ActivitiesPage, ApplicationDetailPage, ApplicationsPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, ProfilePage, VacancyDetailPage } from './pages';
+import {
+  NotificationCenterPage,
+  NotificationDevicesPage,
+  NotificationPreferencesPage,
+} from './notification-pages';
 
 import { usePrefersReducedMotion } from './ui';
+import { endpoints } from './api';
 
 
 
@@ -29,6 +35,8 @@ const navItems = [
   { to: '/candidaturas', label: 'Candidaturas', icon: '↗' },
 
   { to: '/atividades', label: 'Atividades', icon: '⌁' },
+
+  { to: '/notificacoes', label: 'Notificações', icon: '🔔' },
 
 ];
 
@@ -323,6 +331,7 @@ function Shell() {
   const [light, setLight] = useState(false);
 
   const [mobileNav, setMobileNav] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const [avatarPhoto, setAvatarPhoto] = useState<string | null>(null);
 
@@ -443,6 +452,9 @@ function Shell() {
   }, []);
 
   useEffect(() => setMobileNav(false), [location.pathname]);
+  useEffect(() => {
+    endpoints.unreadCount().then((data) => setUnreadCount(data.unread_count)).catch(() => setUnreadCount(0));
+  }, []);
 
 
 
@@ -472,7 +484,7 @@ function Shell() {
 
     {mobileNav && <button className="mobile-scrim" aria-label="Fechar menu" onClick={() => setMobileNav(false)}/>}
 
-    <main id="main-content" className="main-area"><header className="topbar"><div><span className="topbar-path">Nexus <span>/</span> {navItems.find((item) => item.to === location.pathname)?.label ?? (location.pathname.startsWith('/vagas/') ? 'Detalhe da vaga' : location.pathname.startsWith('/candidaturas/') ? 'Detalhe da candidatura' : 'Espaço de trabalho')}</span></div><div className="topbar-right"><span className="status-indicator"><i/> API · MESMA ORIGEM</span><button className="palette-trigger" onClick={() => setPaletteOpen(true)} aria-label="Abrir paleta de comandos"><span>⌕</span>Ir para… <kbd>Ctrl K</kbd></button></div></header>
+    <main id="main-content" className="main-area"><header className="topbar"><div><span className="topbar-path">Nexus <span>/</span> {navItems.find((item) => item.to === location.pathname)?.label ?? (location.pathname.startsWith('/vagas/') ? 'Detalhe da vaga' : location.pathname.startsWith('/candidaturas/') ? 'Detalhe da candidatura' : 'Espaço de trabalho')}</span></div><div className="topbar-right"><span className="status-indicator"><i/> API · MESMA ORIGEM</span>{unreadCount > 0 && <span className="unread-badge">{unreadCount}</span>}<button className="palette-trigger" onClick={() => setPaletteOpen(true)} aria-label="Abrir paleta de comandos"><span>⌕</span>Ir para… <kbd>Ctrl K</kbd></button></div></header>
 
       <div className="content-wrap"><AnimatePresence mode="wait" initial={false}><motion.div key={location.pathname} className="route-content" initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? undefined : { opacity: 0, y: -5 }} transition={{ duration: reduceMotion ? 0 : 0.22 }}><Outlet/></motion.div></AnimatePresence><footer className="app-footer"><span>Nexus Career Copilot · Inteligência que impulsiona sua carreira.</span><span>Dados servidos pela API da sua conta</span></footer></div>
 
@@ -498,7 +510,7 @@ function AppRoutes() {
 
     <Route element={<Protected/>}><Route element={<Shell/>}>
 
-      <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/>
+      <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/><Route path="notificacoes" element={<NotificationCenterPage/>} /><Route path="notificacoes/preferencias" element={<NotificationPreferencesPage/>} /><Route path="notificacoes/dispositivos" element={<NotificationDevicesPage/>} />
 
     </Route></Route>
 

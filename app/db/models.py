@@ -79,6 +79,15 @@ class UserORM(Base):
     task_schedules: Mapped[list["TaskScheduleORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    notifications: Mapped[list["NotificationORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
+    notification_preferences: Mapped[list["NotificationPreferenceORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
+    push_subscriptions: Mapped[list["PushSubscriptionORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -985,3 +994,212 @@ class TaskScheduleORM(Base):
     )
 
     user: Mapped[UserORM] = relationship(back_populates="task_schedules")
+
+
+class NotificationORM(Base):
+    """Notificação persistente destinada a um usuário específico."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "idempotency_key", name="uq_notifications_user_idempotency_key",
+        ),
+        Index("ix_notifications_user_created", "user_id", "created_at"),
+        Index("ix_notifications_user_read_created", "user_id", "is_read", "created_at"),
+        CheckConstraint(
+            "category IN ('jobs', 'applications', 'interviews', 'agent', "
+            "'automations', 'system')",
+            name="ck_notifications_category",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'delivered', 'failed', 'superseded')",
+            name="ck_notifications_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    link: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="delivered", server_default="delivered"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="notifications")
+    outbox_entry: Mapped["NotificationOutboxORM"] = relationship(
+        back_populates="notification", cascade="all, delete-orphan",
+        passive_deletes=True, uselist=False,
+    )
+
+
+class NotificationPreferenceORM(Base):
+    """Preferência individual de notificação por categoria e usuário."""
+
+    __tablename__ = "notification_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "category", name="uq_notification_preferences_user_category",
+        ),
+        Index("ix_notification_preferences_user_id", "user_id"),
+        CheckConstraint(
+            "category IN ('jobs', 'applications', 'interviews', 'agent', "
+            "'automations', 'system')",
+            name="ck_notification_preferences_category",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="notification_preferences")
+
+
+class PushSubscriptionORM(Base):
+    """Inscrição de Web Push de um dispositivo autorizado por um usuário."""
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "endpoint", name="uq_push_subscriptions_user_endpoint",
+        ),
+        Index("ix_push_subscriptions_user_id", "user_id"),
+        Index("ix_push_subscriptions_user_active", "user_id", "is_active"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False)
+    p256dh_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    auth_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    device_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[UserORM] = relationship(back_populates="push_subscriptions")
+
+
+class NotificationOutboxORM(Base):
+    """Entrada de outbox para entrega confiável de notificações push."""
+
+    __tablename__ = "notification_outbox"
+    __table_args__ = (
+        Index("ix_notification_outbox_status_created", "status", "created_at"),
+        Index("ix_notification_outbox_next_attempt", "next_attempt_at"),
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'failed', 'superseded')",
+            name="ck_notification_outbox_status",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0", name="ck_notification_outbox_attempt_nonnegative"
+        ),
+        CheckConstraint(
+            "max_attempts >= 1 AND max_attempts <= 10",
+            name="ck_notification_outbox_max_attempts_range",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    notification_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("notifications.id", ondelete="CASCADE"),
+        nullable=False, unique=True,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=5, server_default=text("5")
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    last_error_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    last_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    notification: Mapped[NotificationORM] = relationship(back_populates="outbox_entry")
+    delivery_attempts: Mapped[list["NotificationDeliveryAttemptORM"]] = relationship(
+        back_populates="outbox", cascade="all, delete-orphan", passive_deletes=True,
+    )
+
+
+class NotificationDeliveryAttemptORM(Base):
+    """Registro de cada tentativa de entrega de notificação push."""
+
+    __tablename__ = "notification_delivery_attempts"
+    __table_args__ = (
+        Index(
+            "ix_notification_delivery_attempts_outbox_created",
+            "outbox_id",
+            "attempted_at",
+        ),
+        Index("ix_notification_delivery_attempts_status", "status"),
+        CheckConstraint(
+            "status IN ('sent', 'failed', 'superseded')",
+            name="ck_notification_delivery_attempts_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    outbox_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("notification_outbox.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    outbox: Mapped[NotificationOutboxORM] = relationship(back_populates="delivery_attempts")

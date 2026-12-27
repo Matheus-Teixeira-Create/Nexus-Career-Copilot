@@ -1,9 +1,10 @@
 """Rotas autenticadas para acompanhar candidaturas informadas pelo usuário."""
 
+import logging
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -24,6 +25,9 @@ from app.schemas.applications import (
 )
 from app.services.application_service import ApplicationConflictError, ApplicationService
 from app.services.authentication_service import AuthenticatedPrincipal
+from app.services.notification_service import NotificationService
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/me/applications", tags=["candidaturas"])
@@ -60,8 +64,49 @@ def _conflict(
     return HTTPException(status_code=409, detail=message)
 
 
+def _get_notification_service(request: Request) -> NotificationService | None:
+    factory = getattr(request.app.state, "session_factory", None)
+    if factory is None:
+        return None
+    return NotificationService(factory)
+
+
+def _notify_application_event(
+    request: Request,
+    *,
+    session: Session,
+    user_id: UUID,
+    application_id: UUID,
+    category: str,
+    title: str,
+    message: str,
+) -> None:
+    service = _get_notification_service(request)
+    if service is None:
+        return
+    try:
+        with session.begin_nested():
+            service.create_notification(
+                session=session,
+                user_id=user_id,
+                category=category,
+                title=title,
+                message=message,
+                link=f"/candidaturas/{application_id}",
+                idempotency_key=f"application:{application_id}:{category}",
+                send_push=True,
+            )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "Falha ao notificar evento de candidatura (application_id=%s, categoria=%s).",
+            application_id,
+            category,
+        )
+
+
 @router.post("", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
 def create_application(
+    request: Request,
     payload: ApplicationCreate,
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
@@ -81,6 +126,15 @@ def create_application(
             draft=draft, platform=payload.platform, notes=payload.notes,
         )
         created = ApplicationRepository().create(session, application)
+        _notify_application_event(
+            request,
+            session=session,
+            user_id=user_id,
+            application_id=created.id,
+            category="applications",
+            title="Candidatura registrada",
+            message=f"Sua candidatura para a vaga '{vacancy.title}' foi registrada.",
+        )
     except ApplicationValidationError:
         session.rollback()
         raise HTTPException(
@@ -162,6 +216,7 @@ def patch_application(
 
 
 def _change_status(
+    request: Request,
     application_id: UUID,
     target: ApplicationStatus,
     applied_at: date | None,
@@ -180,6 +235,35 @@ def _change_status(
         saved = repository.update(session, principal.user.id, updated)
         if saved is None:
             raise _not_found()
+        if target is ApplicationStatus.INTERVIEW:
+            _notify_application_event(
+                request,
+                session=session,
+                user_id=principal.user.id,
+                application_id=saved.id,
+                category="interviews",
+                title="Entrevista marcada",
+                message=f"A candidatura '{saved.vacancy_title}' avançou para entrevista.",
+            )
+        else:
+            titles = {
+                ApplicationStatus.SUBMITTED: "Candidatura enviada",
+                ApplicationStatus.UNDER_REVIEW: "Candidatura em análise",
+                ApplicationStatus.REJECTED: "Candidatura não selecionada",
+                ApplicationStatus.CANCELLED: "Candidatura cancelada",
+            }
+            _notify_application_event(
+                request,
+                session=session,
+                user_id=principal.user.id,
+                application_id=saved.id,
+                category="applications",
+                title=titles.get(target, "Candidatura atualizada"),
+                message=(
+                    f"O status da candidatura '{saved.vacancy_title}' "
+                    f"mudou para {target.value}."
+                ),
+            )
     except ApplicationConflictError as error:
         session.rollback()
         raise _conflict(str(error)) from None
@@ -195,23 +279,37 @@ def _change_status(
 
 @router.post("/{application_id}/status", response_model=ApplicationResponse)
 def change_application_status(
+    request: Request,
     application_id: UUID,
     payload: ApplicationStatusChange,
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
 ) -> ApplicationResponse:
     return _change_status(
-        application_id, payload.status, payload.applied_at, payload.version, principal, session
+        request,
+        application_id,
+        payload.status,
+        payload.applied_at,
+        payload.version,
+        principal,
+        session,
     )
 
 
 @router.post("/{application_id}/cancel", response_model=ApplicationResponse)
 def cancel_application(
+    request: Request,
     application_id: UUID,
     payload: ApplicationCancel,
     principal: AuthenticatedPrincipal = Depends(require_csrf),
     session: Session = Depends(get_db_session),
 ) -> ApplicationResponse:
     return _change_status(
-        application_id, ApplicationStatus.CANCELLED, None, payload.version, principal, session
+        request,
+        application_id,
+        ApplicationStatus.CANCELLED,
+        None,
+        payload.version,
+        principal,
+        session,
     )
