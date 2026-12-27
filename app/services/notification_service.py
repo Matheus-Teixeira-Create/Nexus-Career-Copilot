@@ -24,6 +24,7 @@ class NotificationService:
     def create_notification(
         self,
         *,
+        session=None,
         user_id: UUID,
         category: str,
         title: str,
@@ -33,12 +34,24 @@ class NotificationService:
         idempotency_key: str | None = None,
         send_push: bool = True,
     ) -> UUID:
+        """Cria uma notificação e, quando aplicável, agenda seu push.
+
+        Quando ``session`` é fornecido pelo chamador, a notificação e a entrada
+        da outbox são criadas nessa mesma sessão/transação, sem commit prévio,
+        permitindo rollback conjunto com a ação principal. Caso contrário, abre
+        uma transação própria.
+
+        A preferência de push da categoria é verificada antes de agendar:
+        notificações internas são sempre criadas, mas o push só é agendado para
+        categorias habilitadas.
+        """
         if category not in NOTIFICATION_CATEGORIES:
             raise ValueError(f"Categoria inválida: {category}")
 
-        with session_scope(self._session_factory) as session:
+        def _create_in_transaction(s) -> UUID:
+            should_push = send_push and self._repo.get_preference(s, user_id, category)
             notification = self._repo.create(
-                session,
+                s,
                 user_id=user_id,
                 category=category,
                 title=title,
@@ -47,18 +60,20 @@ class NotificationService:
                 metadata=metadata,
                 idempotency_key=idempotency_key,
             )
-            if send_push:
-                self._schedule_push(session, notification.id, user_id)
-            session.commit()
+            if should_push:
+                self._schedule_push(s, notification.id, user_id)
+            return notification.id
 
-        return notification.id
+        if session is not None:
+            return _create_in_transaction(session)
+        with session_scope(self._session_factory) as session:
+            result = _create_in_transaction(session)
+            session.commit()
+            return result
 
     def _schedule_push(
         self, session, notification_id: UUID, user_id: UUID
     ) -> None:
-        existing = self._repo.get_outbox_by_notification(session, notification_id)
-        if existing:
-            return
         self._repo.create_outbox_entry(session, notification_id=notification_id, user_id=user_id)
 
     def get_notifications(
@@ -200,12 +215,19 @@ class NotificationService:
         from app.services.push_delivery import PushDeliveryService
 
         delivery = PushDeliveryService()
+        notification = self._repo.get_by_id(session, entry.notification_id)
+        category = notification.category if notification else "system"
+
         if not delivery.is_configured():
-            self._repo.record_delivery_attempt(
-                session, outbox_id=entry.id, status="superseded",
-                error_code="vapid_not_configured",
-                error_message="Chaves VAPID nao configuradas.",
-            )
+            # VAPID ainda não configurado: bloqueio temporário e recuperável.
+            # Nunca marca como "superseded" para não trancar notificações que
+            # poderão ser entregues depois que as chaves forem configuradas.
+            self._schedule_retry(session, entry, "vapid_not_configured")
+            return False
+
+        # Respeita a preferência mesmo que o outbox já exista (ex.: o usuário
+        # desabilitou a categoria depois de agendar a entrega).
+        if not self._repo.get_preference(session, entry.user_id, category):
             self._repo.update_outbox_after_attempt(
                 session, outbox_id=entry.id, status="superseded",
                 attempt_count=entry.attempt_count + 1,
@@ -220,7 +242,6 @@ class NotificationService:
             )
             return True
 
-        notification = self._repo.get_by_id(session, entry.notification_id)
         payload = {
             "id": str(notification.id) if notification else str(entry.id),
             "title": notification.title if notification else "Notificacao",
@@ -245,6 +266,7 @@ class NotificationService:
                     self._repo.record_delivery_attempt(
                         session, outbox_id=entry.id, status="sent",
                     )
+                    self._repo.mark_subscription_last_used(session, sub.id)
                     any_sent = True
                 elif result.error_code == "subscription_invalid":
                     self._repo.deactivate_subscription(
@@ -265,10 +287,10 @@ class NotificationService:
                         http_status=result.http_status,
                     )
             except Exception as exc:
-                logger.error("Falha ao entregar push para subscription %s: %s", sub.id, exc)
+                logger.error("Falha ao entregar push: %s", type(exc).__name__)
                 self._repo.record_delivery_attempt(
                     session, outbox_id=entry.id, status="failed",
-                    error_code="unexpected", error_message=str(exc),
+                    error_code="unexpected", error_message="Falha inesperada na entrega push.",
                 )
 
         if any_sent:

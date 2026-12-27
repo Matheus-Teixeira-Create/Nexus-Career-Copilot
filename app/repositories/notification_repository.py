@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -71,7 +72,14 @@ class NotificationRepository:
             updated_at=now,
         )
         session.add(notification)
-        session.flush()
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            existing = self.get_by_idempotency_key(session, user_id, idempotency_key)
+            if existing is not None:
+                return existing
+            raise
         return notification
 
     def get_for_user(
@@ -154,7 +162,14 @@ class NotificationRepository:
             updated_at=now,
         )
         session.add(entry)
-        session.flush()
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            existing = self.get_outbox_by_notification(session, notification_id)
+            if existing is not None:
+                return existing
+            raise
         return entry
 
     def get_outbox_by_notification(
@@ -345,6 +360,15 @@ class NotificationRepository:
             .order_by(PushSubscriptionORM.created_at.desc())
         )
         return list(session.execute(stmt).scalars().all())
+
+    def mark_subscription_last_used(self, session: Session, subscription_id: UUID) -> None:
+        """Atualiza last_used_at apos uma entrega push bem-sucedida."""
+        sub = session.get(PushSubscriptionORM, subscription_id)
+        if sub is None:
+            return
+        sub.last_used_at = datetime.now(timezone.utc)
+        session.add(sub)
+        session.flush()
 
     def deactivate_subscription(
         self, session: Session, user_id: UUID, subscription_id: UUID

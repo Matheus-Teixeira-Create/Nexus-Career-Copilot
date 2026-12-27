@@ -65,17 +65,35 @@ export function NotificationCenterPage() {
   }, [load]);
 
   const markRead = async (id: string) => {
-    await endpoints.markNotificationRead(id);
+    const previousNotifications = notifications;
+    const previousUnreadCount = unreadCount;
     setNotifications((items) =>
       items.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
     );
     setUnreadCount((prev) => Math.max(0, prev - 1));
+    setError(null);
+    try {
+      await endpoints.markNotificationRead(id);
+    } catch {
+      setNotifications(previousNotifications);
+      setUnreadCount(previousUnreadCount);
+      setError('Não foi possível marcar como lida. Tente novamente.');
+    }
   };
 
   const markAllRead = async () => {
-    await endpoints.markAllNotificationsRead();
+    const previousNotifications = notifications;
+    const previousUnreadCount = unreadCount;
     setNotifications((items) => items.map((n) => ({ ...n, is_read: true })));
     setUnreadCount(0);
+    setError(null);
+    try {
+      await endpoints.markAllNotificationsRead();
+    } catch {
+      setNotifications(previousNotifications);
+      setUnreadCount(previousUnreadCount);
+      setError('Não foi possível marcar todas como lidas. Tente novamente.');
+    }
   };
 
   if (loading) return (

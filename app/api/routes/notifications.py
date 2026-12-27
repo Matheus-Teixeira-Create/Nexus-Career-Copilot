@@ -21,6 +21,7 @@ from app.schemas.notifications import (
 )
 from app.services.authentication_service import AuthenticatedPrincipal
 from app.services.push_delivery import get_vapid_public_key_b64
+from app.security.rate_limiting import RateLimitRule
 
 router = APIRouter(prefix="/me/notifications", tags=["notificações"])
 
@@ -131,6 +132,7 @@ def get_preferences(
 def update_preference(
     category: str,
     payload: NotificationPreferenceUpdate,
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
     _: None = Depends(require_csrf),
@@ -144,11 +146,38 @@ def update_preference(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Categoria inválida.",
         )
+    _check_rate_limit(
+        request,
+        principal.user.id,
+        f"preference_update:{principal.user.id}",
+        maximum=30,
+        window_seconds=3600,
+    )
     pref = _repo.set_preference(session, principal.user.id, category, payload.enabled)
     session.commit()
     return NotificationPreferenceResponse(
         category=pref.category, enabled=pref.enabled
     )
+
+
+def _check_rate_limit(
+    request: Request,
+    user_id: UUID,
+    key: str,
+    *,
+    maximum: int,
+    window_seconds: int,
+) -> None:
+    """Aplica um limite de uso por usuário, reutilizando a infraestrutura existente."""
+    store = getattr(request.app.state, "rate_limit_store", None)
+    if store is None:
+        return
+    wait = store.check_and_record([RateLimitRule(key, maximum, window_seconds)])
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Muitas tentativas. Aguarde um pouco e tente novamente.",
+        )
 
 
 @router.get("/vapid-public-key", response_model=VapidPublicKeyResponse)
@@ -175,6 +204,13 @@ def register_push_subscription(
     _: None = Depends(require_csrf),
 ) -> PushSubscriptionResponse:
     """Registra uma inscrição Web Push para o usuário autenticado."""
+    _check_rate_limit(
+        request,
+        principal.user.id,
+        f"push_subscription:{principal.user.id}",
+        maximum=10,
+        window_seconds=3600,
+    )
     user_agent = request.headers.get("user-agent")
     sub = _repo.create_subscription(
         session,

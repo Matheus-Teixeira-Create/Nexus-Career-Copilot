@@ -41,7 +41,7 @@ from app.providers.job_search import JobSearchProvider
 from app.services.agent_orchestrator import AgentOrchestrator, OrchestratorPolicy
 from app.services.agent_scheduler import AgentScheduler
 from app.services.job_search_service import JobSearchService
-from app.services.note_service import NotificationService
+from app.services.notification_service import NotificationService
 from config.settings import Settings, SettingsError
 
 

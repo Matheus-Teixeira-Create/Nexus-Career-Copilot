@@ -25,7 +25,7 @@ from app.schemas.applications import (
 )
 from app.services.application_service import ApplicationConflictError, ApplicationService
 from app.services.authentication_service import AuthenticatedPrincipal
-from app.services.note_service import NotificationService
+from app.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,7 @@ def _get_notification_service(request: Request) -> NotificationService | None:
 def _notify_application_event(
     request: Request,
     *,
+    session: Session,
     user_id: UUID,
     application_id: UUID,
     category: str,
@@ -84,15 +85,17 @@ def _notify_application_event(
     if service is None:
         return
     try:
-        service.create_notification(
-            user_id=user_id,
-            category=category,
-            title=title,
-            message=message,
-            link=f"/candidaturas/{application_id}",
-            idempotency_key=f"application:{application_id}:{category}",
-            send_push=True,
-        )
+        with session.begin_nested():
+            service.create_notification(
+                session=session,
+                user_id=user_id,
+                category=category,
+                title=title,
+                message=message,
+                link=f"/candidaturas/{application_id}",
+                idempotency_key=f"application:{application_id}:{category}",
+                send_push=True,
+            )
     except Exception:  # noqa: BLE001
         logger.warning(
             "Falha ao notificar evento de candidatura (application_id=%s, categoria=%s).",
@@ -125,6 +128,7 @@ def create_application(
         created = ApplicationRepository().create(session, application)
         _notify_application_event(
             request,
+            session=session,
             user_id=user_id,
             application_id=created.id,
             category="applications",
@@ -234,6 +238,7 @@ def _change_status(
         if target is ApplicationStatus.INTERVIEW:
             _notify_application_event(
                 request,
+                session=session,
                 user_id=principal.user.id,
                 application_id=saved.id,
                 category="interviews",
@@ -249,6 +254,7 @@ def _change_status(
             }
             _notify_application_event(
                 request,
+                session=session,
                 user_id=principal.user.id,
                 application_id=saved.id,
                 category="applications",

@@ -77,7 +77,7 @@ class AllPreferencesResponse(BaseModel):
 class PushSubscriptionRequest(BaseModel):
     """Registro de inscrição Web Push."""
 
-    endpoint: str = Field(min_length=1)
+    endpoint: str = Field(min_length=1, max_length=4096)
     p256dh_key: str = Field(min_length=1)
     auth_key: str = Field(min_length=1)
     device_name: str | None = Field(default=None, max_length=200)
