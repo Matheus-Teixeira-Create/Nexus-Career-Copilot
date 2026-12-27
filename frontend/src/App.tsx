@@ -9,6 +9,8 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 import { AuthPage, AuthProvider, useAuth } from './auth';
 
 import { ActivitiesPage, ApplicationDetailPage, ApplicationsPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, ProfilePage, VacancyDetailPage } from './pages';
+import { AssistantPage } from './AssistantPage';
+import { PreferencesPage } from './PreferencesPage';
 import {
   NotificationCenterPage,
   NotificationDevicesPage,
@@ -25,6 +27,10 @@ const navItems = [
   { to: '/', label: 'Visão geral', icon: '◉', end: true },
 
   { to: '/perfil', label: 'Perfil profissional', icon: '◌' },
+
+  { to: '/assistente', label: 'Assistente', icon: '✦' },
+
+  { to: '/preferencias', label: 'Preferências', icon: '◈' },
 
   { to: '/criterios', label: 'Critérios de busca', icon: '⌕' },
 
@@ -510,7 +516,7 @@ function AppRoutes() {
 
     <Route element={<Protected/>}><Route element={<Shell/>}>
 
-      <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/><Route path="notificacoes" element={<NotificationCenterPage/>} /><Route path="notificacoes/preferencias" element={<NotificationPreferencesPage/>} /><Route path="notificacoes/dispositivos" element={<NotificationDevicesPage/>} />
+      <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="assistente" element={<AssistantPage/>}/><Route path="preferencias" element={<PreferencesPage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/><Route path="notificacoes" element={<NotificationCenterPage/>} /><Route path="notificacoes/preferencias" element={<NotificationPreferencesPage/>} /><Route path="notificacoes/dispositivos" element={<NotificationDevicesPage/>} />
 
     </Route></Route>
 

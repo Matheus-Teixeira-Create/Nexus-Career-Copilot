@@ -91,6 +91,12 @@ class UserORM(Base):
     search_criteria_sessions: Mapped[list["SearchCriteriaSessionORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
     )
+    user_preferences: Mapped[list["UserPreferenceORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
+    assistant_conversations: Mapped[list["AssistantConversationORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -277,6 +283,107 @@ class SearchCriteriaSessionORM(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped[UserORM] = relationship(back_populates="search_criteria_sessions")
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class UserPreferenceORM(Base):
+    """Preferência persistente do usuário na memória do assistente central."""
+
+    __tablename__ = "user_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "category", "negated",
+            name="uq_user_preferences_user_category_negated",
+        ),
+        Index("ix_user_preferences_user_status_updated", "user_id", "status", "updated_at"),
+        CheckConstraint(
+            "priority IN ('obrigatorio', 'flexivel')",
+            name="ck_user_preferences_priority",
+        ),
+        CheckConstraint(
+            "source IN ('usuario', 'perfil', 'ia_sugerida', 'criterios', 'edicao_manual')",
+            name="ck_user_preferences_source",
+        ),
+        CheckConstraint(
+            "status IN ('ativo', 'pendente_confirmacao', 'removido')",
+            name="ck_user_preferences_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(60), nullable=False)
+    value_json: Mapped[object] = mapped_column(JSON, nullable=True)
+    priority: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="flexivel", server_default="flexivel"
+    )
+    source: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="usuario", server_default="usuario"
+    )
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="ativo", server_default="ativo"
+    )
+    confidence: Mapped[float] = mapped_column(
+        Numeric(4, 2), nullable=False, default=1.0, server_default=text("1.00")
+    )
+    negated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    change_history_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="user_preferences")
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class AssistantConversationORM(Base):
+    """Conversa persistente com o assistente central do Nexus (Issue #58)."""
+
+    __tablename__ = "assistant_conversations"
+    __table_args__ = (
+        Index("ix_assistant_conversations_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(
+        String(200), nullable=False, default="Nova conversa", server_default="Nova conversa"
+    )
+    messages_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detected_intent: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    contradictions_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    questions_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    synced_criteria_fields_json: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    ai_provider_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    ai_model_used: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="assistant_conversations")
 
     __mapper_args__ = {"version_id_col": version}
 
