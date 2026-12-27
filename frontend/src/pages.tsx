@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { CriteriaConversation } from './CriteriaConversation';
 
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
@@ -507,6 +508,8 @@ export function CriteriaPage() {
   return <>
 
     <PageHeader eyebrow="DIREÇÃO DA BUSCA" title="Critérios de busca" description="Essas preferências orientam a busca e a compatibilidade das vagas."/>
+
+    <CriteriaConversation onCriteriaConfirmed={(saved) => { setCriteria(saved); setExists(true); }} />
 
     {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status" aria-live="polite">{notice}</p>}
 

@@ -1,4 +1,4 @@
-import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, Draft, Profile, SavedJob, SearchResult, User, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
+import type { NexusActivity, NexusStatus, Application, ApplicationItem, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, Profile, SavedJob, SearchResult, User, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
 
 
 
@@ -290,6 +290,54 @@ export const endpoints = {
   criteria: () => api<Criteria>('/me/search-criteria'),
 
   saveCriteria: (data: Criteria, exists = true) => api<Criteria>('/me/search-criteria', { method: exists ? 'PATCH' : 'PUT', body: data }),
+
+  criteriaConversations: () =>
+    api<{ items: CriteriaConversationSummary[] }>('/me/search-criteria/conversations'),
+
+  criteriaConversation: (sessionId: string) =>
+    api<CriteriaConversationSession>(`/me/search-criteria/conversations/${sessionId}`),
+
+  startCriteriaConversation: (body: { message?: string; title?: string }) =>
+    api<CriteriaConversationSession>('/me/search-criteria/conversations', {
+      method: 'POST',
+      body,
+    }),
+
+  sendCriteriaMessage: (sessionId: string, message: string) =>
+    api<CriteriaConversationSession>(`/me/search-criteria/conversations/${sessionId}/messages`, {
+      method: 'POST',
+      body: { message },
+    }),
+
+  editConversationCriterion: (
+    sessionId: string,
+    payload: {
+      key: string;
+      value: unknown;
+      priority: CriteriaPriority;
+      negated?: boolean;
+      remove?: boolean;
+    },
+  ) =>
+    api<CriteriaConversationSession>(`/me/search-criteria/conversations/${sessionId}/criteria`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  confirmConversationCriteria: (sessionId: string) =>
+    api<{ session: CriteriaConversationSession; saved_criteria: Criteria }>(
+      `/me/search-criteria/conversations/${sessionId}/confirm`,
+      { method: 'POST' },
+    ),
+
+  searchWithConversationCriteria: (sessionId: string) =>
+    api<{ session_id: string; used_confirmed_criteria: boolean; search: SearchResult }>(
+      `/me/search-criteria/conversations/${sessionId}/search`,
+      { method: 'POST' },
+    ),
+
+  deleteCriteriaConversation: (sessionId: string) =>
+    api<void>(`/me/search-criteria/conversations/${sessionId}`, { method: 'DELETE' }),
 
   profile: () => api<Profile>('/me/professional-profile'),
 

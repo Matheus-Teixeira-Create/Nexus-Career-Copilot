@@ -284,6 +284,60 @@ class JobSearchService:
         return True
 
     @staticmethod
+    def prioritize_by_preferences(
+        items: Sequence[JobSearchItem],
+        flexible: Mapping[str, object] | None,
+    ) -> tuple[JobSearchItem, ...]:
+        """Reordena resultados por preferências flexíveis sem eliminar vagas."""
+        if not flexible or not items:
+            return tuple(items)
+
+        def normalize(value: str) -> str:
+            return " ".join(value.casefold().split())
+
+        def pref_bonus(item: JobSearchItem) -> float:
+            vacancy = item.vacancy
+            bonus = 0.0
+            companies = flexible.get("desired_companies")
+            if isinstance(companies, (list, tuple)) and vacancy.company:
+                company_norm = normalize(vacancy.company)
+                if any(isinstance(c, str) and normalize(c) in company_norm for c in companies):
+                    bonus += 20.0
+            pref_mode = flexible.get("work_mode")
+            if isinstance(pref_mode, str) and vacancy.work_mode:
+                if normalize(pref_mode) == normalize(vacancy.work_mode.value):
+                    bonus += 10.0
+            pref_location = flexible.get("location")
+            if isinstance(pref_location, str) and vacancy.location:
+                if normalize(pref_location) in normalize(vacancy.location):
+                    bonus += 8.0
+            pref_skills = flexible.get("skills")
+            if isinstance(pref_skills, (list, tuple)) and vacancy.requirements:
+                req_text = " ".join(normalize(r.description) for r in vacancy.requirements)
+                matched = sum(
+                    1 for s in pref_skills
+                    if isinstance(s, str) and normalize(s) in req_text
+                )
+                bonus += min(matched * 3.0, 15.0)
+            pref_benefits = flexible.get("benefits")
+            if isinstance(pref_benefits, (list, tuple)) and vacancy.description:
+                desc_norm = normalize(vacancy.description)
+                matched_b = sum(
+                    1 for b in pref_benefits
+                    if isinstance(b, str) and normalize(b) in desc_norm
+                )
+                bonus += min(matched_b * 2.0, 8.0)
+            return bonus
+
+        return tuple(
+            sorted(
+                items,
+                key=lambda item: (pref_bonus(item), item.compatibility.score),
+                reverse=True,
+            )
+        )
+
+    @staticmethod
     def _log_provider_failure(provider_id: str, error: Exception) -> None:
         # Não registrar texto da exceção, resposta bruta, critérios nem perfil.
         _logger.warning(

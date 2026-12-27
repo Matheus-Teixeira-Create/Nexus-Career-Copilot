@@ -255,3 +255,102 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategory, string> 
   system: 'Sistema',
 
 };
+
+export type CriteriaPriority = 'obrigatorio' | 'flexivel';
+
+export type CriteriaSessionStatus =
+  | 'rascunho'
+  | 'aguardando_esclarecimento'
+  | 'pronto_para_confirmar'
+  | 'confirmado';
+
+export type ConversationMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+};
+
+export type CriterionItem = {
+  key: string;
+  value: string | string[] | number | null;
+  priority: CriteriaPriority;
+  source: string;
+  negated: boolean;
+  original_text: string | null;
+};
+
+export type CriteriaContradiction = {
+  field: string;
+  previous_value: string;
+  new_value: string;
+  message: string;
+};
+
+export type ClarificationQuestion = {
+  field: string;
+  question: string;
+  reason: string;
+};
+
+export type StructuredCriteriaDraft = {
+  mandatory: Record<string, unknown>;
+  flexible: Record<string, unknown>;
+  company_preferences: string[];
+  negations: Record<string, string[]>;
+  profile_reused_fields: string[];
+  contradictions: CriteriaContradiction[];
+  clarification_questions: ClarificationQuestion[];
+  items: CriterionItem[];
+};
+
+export type CriteriaConversationSession = {
+  id: string;
+  title: string | null;
+  status: CriteriaSessionStatus;
+  version: number;
+  messages: ConversationMessage[];
+  draft: StructuredCriteriaDraft;
+  confirmed_snapshot: Record<string, unknown> | null;
+  ai_status: string | null;
+  ai_available: boolean;
+  ai_provider_used: string | null;
+  ai_model_used: string | null;
+  created_at: string;
+  updated_at: string;
+  confirmed_at: string | null;
+};
+
+export type CriteriaConversationSummary = {
+  id: string;
+  title: string | null;
+  status: CriteriaSessionStatus;
+  version: number;
+  messages_count: number;
+  mandatory_count: number;
+  flexible_count: number;
+  updated_at: string;
+  confirmed_at: string | null;
+};
+
+export const CRITERIA_FIELD_LABELS: Record<string, string> = {
+  professional_area: 'Área profissional',
+  desired_title: 'Cargo desejado',
+  work_mode: 'Modalidade',
+  location: 'Localização',
+  seniority: 'Senioridade',
+  contract_type: 'Tipo de contrato',
+  salary_min: 'Salário mínimo',
+  salary_max: 'Salário máximo',
+  skills: 'Competências',
+  desired_companies: 'Empresas desejadas',
+  benefits: 'Benefícios',
+  additional_preferences: 'Preferências adicionais',
+};
+
+export const CRITERIA_SESSION_STATUS_LABELS: Record<CriteriaSessionStatus, string> = {
+  rascunho: 'Rascunho (não confirmado)',
+  aguardando_esclarecimento: 'Aguardando esclarecimento',
+  pronto_para_confirmar: 'Pronto para confirmar',
+  confirmado: 'Confirmado',
+};
