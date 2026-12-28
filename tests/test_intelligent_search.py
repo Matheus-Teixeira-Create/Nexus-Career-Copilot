@@ -8,7 +8,6 @@ from typing import Any, Sequence
 import secrets
 from uuid import UUID, uuid4
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_db_session
@@ -20,28 +19,20 @@ from app.models.search_criteria import SearchCriteria
 from app.models.search_feedback import FeedbackSentiment, SearchTrigger, SearchFeedback
 from app.models.task import TaskType
 from app.providers.job_search import (
-    JobSearchProvider,
-    JobProviderError,
     JobProviderUnavailable,
     ProviderCapabilities,
     ProviderRestrictions,
 )
-from app.repositories.job_vacancy_repository import JobVacancyRepository
 from app.repositories.professional_profile_repository import (
     ProfessionalProfileRepository,
 )
 from app.repositories.search_criteria_repository import SearchCriteriaRepository
-from app.repositories.user_preference_repository import UserPreferenceRepository
 from app.repositories.search_feedback_repository import (
     IntelligentSearchRunRepository,
     SearchFeedbackRepository,
 )
-from app.services.agent_orchestrator import AgentOrchestrator, OrchestratorPolicy
 from app.services.agent_scheduler import AgentScheduler
-from app.services.job_search_service import JobSearchService
 from app.services.intelligent_search import IntelligentSearchService
-from app.services.vacancy_deduplicator import VacancyDeduplicator
-from app.services.vacancy_ranker import VacancyRanker
 from config.settings import Settings
 
 
@@ -209,6 +200,7 @@ class _FakeAIGateway:
         self.calls += 1
         if self.fail:
             raise RuntimeError("ia indisponível")
+
         class _Response:
             content = self.content
         return _Response()
@@ -796,7 +788,7 @@ def test_daily_schedule_configure_get_delete(database_engine):
     from app.services.agent_orchestrator import AgentOrchestrator, OrchestratorPolicy
 
     factory = create_session_factory(database_engine)
-    with factory() as session:
+    with factory():
         orchestrator = AgentOrchestrator(
             policy=OrchestratorPolicy(), ai_gateway=None,
             job_search_providers=(),

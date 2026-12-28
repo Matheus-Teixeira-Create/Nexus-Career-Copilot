@@ -1,7 +1,7 @@
 """Ranking personalizado e explicável de oportunidades com feedback (Issue #59)."""
 
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Sequence
 import unicodedata
 from uuid import UUID
 
@@ -158,5 +158,8 @@ class VacancyRanker:
                 )
             )
 
-        results.sort(key=lambda r: (r.ranking_score, r.opportunity.item.compatibility.score), reverse=True)
+        results.sort(
+            key=lambda r: (r.ranking_score, r.opportunity.item.compatibility.score),
+            reverse=True,
+        )
         return results

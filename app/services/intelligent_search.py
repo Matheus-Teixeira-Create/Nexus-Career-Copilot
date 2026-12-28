@@ -116,8 +116,12 @@ class IntelligentSearchService:
                     "location": vacancy.location,
                     "work_mode": vacancy.work_mode.value if vacancy.work_mode else None,
                     "seniority": vacancy.seniority,
-                    "salary_min": str(vacancy.salary_min) if vacancy.salary_min is not None else None,
-                    "salary_max": str(vacancy.salary_max) if vacancy.salary_max is not None else None,
+                    "salary_min": (
+                        str(vacancy.salary_min) if vacancy.salary_min is not None else None
+                    ),
+                    "salary_max": (
+                        str(vacancy.salary_max) if vacancy.salary_max is not None else None
+                    ),
                     "salary_currency": vacancy.salary_currency,
                     "original_url": vacancy.original_url,
                     "sources": list(entry.opportunity.sources),
