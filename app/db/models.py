@@ -97,6 +97,12 @@ class UserORM(Base):
     assistant_conversations: Mapped[list["AssistantConversationORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
     )
+    search_feedback: Mapped[list["SearchFeedbackORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
+    intelligent_search_runs: Mapped[list["IntelligentSearchRunORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -386,6 +392,78 @@ class AssistantConversationORM(Base):
     user: Mapped[UserORM] = relationship(back_populates="assistant_conversations")
 
     __mapper_args__ = {"version_id_col": version}
+
+
+class SearchFeedbackORM(Base):
+    """Feedback positivo ou negativo de recomendações, isolado por usuário."""
+
+    __tablename__ = "search_feedback"
+    __table_args__ = (
+        UniqueConstraint("user_id", "vacancy_id", name="uq_search_feedback_user_vacancy"),
+        Index("ix_search_feedback_user_updated", "user_id", "updated_at"),
+        CheckConstraint(
+            "sentiment IN ('positivo', 'negativo')",
+            name="ck_search_feedback_sentiment",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    vacancy_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("job_vacancies.id", ondelete="CASCADE"), nullable=False
+    )
+    sentiment: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    company: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    work_mode: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="search_feedback")
+
+
+class IntelligentSearchRunORM(Base):
+    """Histórico persistente de buscas inteligentes (diárias e sob demanda)."""
+
+    __tablename__ = "intelligent_search_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "window_key", name="uq_intelligent_search_runs_user_window"
+        ),
+        Index("ix_intelligent_search_runs_user_started", "user_id", "started_at"),
+        CheckConstraint(
+            "trigger IN ('sob_demanda', 'diaria')",
+            name="ck_intelligent_search_runs_trigger",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    trigger: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    provider_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    failures_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    total_raw: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_unique: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    deduplicated_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    items_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    window_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    finished_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="intelligent_search_runs")
 
 
 class ProfessionalProfileORM(Base):

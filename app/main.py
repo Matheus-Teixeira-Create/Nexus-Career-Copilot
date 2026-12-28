@@ -1,4 +1,4 @@
-"""Aplicação FastAPI e gerenciamento do ciclo de vida do banco."""
+﻿"""AplicaÃ§Ã£o FastAPI e gerenciamento do ciclo de vida do banco."""
 
 from contextlib import asynccontextmanager
 import asyncio
@@ -26,6 +26,7 @@ from app.api.routes.applications import router as applications_router
 from app.api.routes.conversation import router as conversation_router
 from app.api.routes.nexus import router as nexus_router
 from app.api.routes.preferences import router as preferences_router
+from app.api.routes.search import router as intelligent_search_router
 from app.api.routes.search_criteria import router as search_criteria_router
 from app.api.routes.tasks import router as tasks_router
 from app.db.session import create_database_engine, create_session_factory
@@ -57,11 +58,11 @@ _REQUEST_ID_HEADER = "X-Request-ID"
 async def _run_outbox_processor(
     session_factory, *, interval_seconds: int = 30
 ) -> None:
-    """Processa a outbox de notificações push periodicamente.
+    """Processa a outbox de notificaÃ§Ãµes push periodicamente.
 
-    Roda em uma tarefa asyncio própria, fora do ciclo de requisições, para que
-    entregas falhas ou lentas não bloqueiem a API. Persistência e entrega são
-    desacopladas: uma falha de Web Push nunca apaga a notificação interna.
+    Roda em uma tarefa asyncio prÃ³pria, fora do ciclo de requisiÃ§Ãµes, para que
+    entregas falhas ou lentas nÃ£o bloqueiem a API. PersistÃªncia e entrega sÃ£o
+    desacopladas: uma falha de Web Push nunca apaga a notificaÃ§Ã£o interna.
     """
     service = NotificationService(session_factory)
     while True:
@@ -72,7 +73,7 @@ async def _run_outbox_processor(
             raise
         except Exception:  # noqa: BLE001
             _logger.warning(
-                "Falha no processamento da outbox de notificações.", exc_info=True
+                "Falha no processamento da outbox de notificaÃ§Ãµes.", exc_info=True
             )
 
 
@@ -91,7 +92,7 @@ class _RouteMetrics:
 
 
 class SafeFastAPI(FastAPI):
-    """Impede que exceções já convertidas em HTTP 500 cheguem ao servidor ASGI."""
+    """Impede que exceÃ§Ãµes jÃ¡ convertidas em HTTP 500 cheguem ao servidor ASGI."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
@@ -123,7 +124,7 @@ class SafeFastAPI(FastAPI):
                 )
                 return
             if response_started:
-                # O handler interno já registrou um identificador sem a exceção.
+                # O handler interno jÃ¡ registrou um identificador sem a exceÃ§Ã£o.
                 return
 
             error_id = secrets.token_hex(8)
@@ -135,7 +136,7 @@ class SafeFastAPI(FastAPI):
             response = JSONResponse(
                 status_code=500,
                 content={
-                    "detail": "Não foi possível processar a requisição.",
+                    "detail": "NÃ£o foi possÃ­vel processar a requisiÃ§Ã£o.",
                     "request_id": error_id,
                 },
             )
@@ -151,7 +152,7 @@ def create_app(
     ai_gateway: AiGatewayPort | None = None,
     ai_gateway_service: object | None = None,
 ) -> FastAPI:
-    """Cria a aplicação; banco e segredos são configurados pelo ambiente."""
+    """Cria a aplicaÃ§Ã£o; banco e segredos sÃ£o configurados pelo ambiente."""
     app_settings = settings or Settings.from_env()
     app_settings.validate_environment()
     if app_settings.app_env.casefold() == "production":
@@ -174,7 +175,7 @@ def create_app(
         if rate_limit_store is not None and not isinstance(
                 rate_limit_store, SqlAlchemyRateLimitStore):
             raise SettingsError(
-                "Produção exige um armazenamento de rate limiting persistente no banco relacional."
+                "ProduÃ§Ã£o exige um armazenamento de rate limiting persistente no banco relacional."
             )
 
     fingerprint_source = (
@@ -210,9 +211,9 @@ def create_app(
             )
         )
     configured_job_providers = tuple(discovered_providers)
-    # Validar a configuração no startup, sem registrar nenhum provedor implícito.
+    # Validar a configuraÃ§Ã£o no startup, sem registrar nenhum provedor implÃ­cito.
     JobSearchService(configured_job_providers)
-    # --- Inicialização do AI Gateway -------------------------------------
+    # --- InicializaÃ§Ã£o do AI Gateway -------------------------------------
     resolved_ai_gateway: AiGatewayPort | None = ai_gateway
     resolved_ai_gateway_service: object | None = ai_gateway_service
     if app_settings.ai_provider and resolved_ai_gateway_service is None:
@@ -274,7 +275,7 @@ def create_app(
 
     application = SafeFastAPI(
         title="Nexus Career Copilot",
-        description="API de autenticação e gerenciamento de usuários.",
+        description="API de autenticaÃ§Ã£o e gerenciamento de usuÃ¡rios.",
         lifespan=lifespan,
     )
     application.state.settings = app_settings
@@ -296,8 +297,8 @@ def create_app(
                 title = "Tarefa do agente falhou"
                 message = f"A tarefa {task.task_type} falhou definitivamente."
             else:
-                title = "Tarefa do agente concluída"
-                message = f"A tarefa {task.task_type} foi concluída com êxito."
+                title = "Tarefa do agente concluÃ­da"
+                message = f"A tarefa {task.task_type} foi concluÃ­da com Ãªxito."
             try:
                 service.create_notification(
                     user_id=task.user_id,
@@ -310,7 +311,7 @@ def create_app(
                 )
             except Exception:  # noqa: BLE001
                 _logger.warning(
-                    "Falha ao criar notificação de resultado de tarefa (task_id=%s).",
+                    "Falha ao criar notificaÃ§Ã£o de resultado de tarefa (task_id=%s).",
                     task.id,
                 )
 
@@ -340,6 +341,7 @@ def create_app(
     application.include_router(search_criteria_router)
     application.include_router(conversation_router)
     application.include_router(preferences_router)
+    application.include_router(intelligent_search_router)
     application.include_router(saved_jobs_router)
     application.include_router(job_search_router)
     application.include_router(application_drafts_router)
@@ -370,19 +372,19 @@ def create_app(
 
     @application.get("/health/live", tags=["monitoramento"])
     async def health_live() -> dict[str, str]:
-        """Indica que o processo está ativo."""
+        """Indica que o processo estÃ¡ ativo."""
         return {"status": "live"}
 
     @application.get("/health/ready", tags=["monitoramento"])
     async def health_ready(request: Request) -> JSONResponse:
-        """Indica que o processo está pronto, incluindo acesso ao banco."""
+        """Indica que o processo estÃ¡ pronto, incluindo acesso ao banco."""
         request_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
         session_factory = getattr(application.state, "session_factory", None)
         if session_factory is None:
             return JSONResponse(
                 status_code=503,
                 content={
-                    "detail": "Serviço indisponível.",
+                    "detail": "ServiÃ§o indisponÃ­vel.",
                     "request_id": request_id,
                 },
             )
@@ -393,7 +395,7 @@ def create_app(
             return JSONResponse(
                 status_code=503,
                 content={
-                    "detail": "Serviço indisponível.",
+                    "detail": "ServiÃ§o indisponÃ­vel.",
                     "request_id": request_id,
                 },
             )
@@ -403,16 +405,16 @@ def create_app(
     async def sanitized_validation_error(
         _request: Request, _error: RequestValidationError
     ) -> JSONResponse:
-        # Erros padrão do Pydantic podem ecoar o conteúdo enviado no corpo.
+        # Erros padrÃ£o do Pydantic podem ecoar o conteÃºdo enviado no corpo.
         return JSONResponse(
             status_code=422,
-            content={"detail": "Os dados da requisição são inválidos."},
+            content={"detail": "Os dados da requisiÃ§Ã£o sÃ£o invÃ¡lidos."},
         )
 
     @application.exception_handler(Exception)
     async def sanitized_internal_error(request: Request, error: Exception) -> JSONResponse:
-        # A exceção pode carregar SQL, parâmetros ou dados enviados pelo usuário.
-        # O identificador correlaciona o log e a resposta sem expor a exceção.
+        # A exceÃ§Ã£o pode carregar SQL, parÃ¢metros ou dados enviados pelo usuÃ¡rio.
+        # O identificador correlaciona o log e a resposta sem expor a exceÃ§Ã£o.
         error_id = getattr(request.state, "request_id", None) or secrets.token_hex(8)
         _logger.error(
             "Falha interna da API (id=%s, tipo=%s, request_id=%s).",
@@ -423,7 +425,7 @@ def create_app(
         return JSONResponse(
             status_code=500,
             content={
-                "detail": "Não foi possível processar a requisição.",
+                "detail": "NÃ£o foi possÃ­vel processar a requisiÃ§Ã£o.",
                 "request_id": error_id,
             },
         )
@@ -432,7 +434,7 @@ def create_app(
 
 
 def _create_asgi_entrypoint() -> FastAPI:
-    """Mantém importável o módulo, mas falha no startup sem configuração explícita."""
+    """MantÃ©m importÃ¡vel o mÃ³dulo, mas falha no startup sem configuraÃ§Ã£o explÃ­cita."""
     try:
         return create_app()
     except SettingsError as configuration_error:
@@ -440,10 +442,11 @@ def _create_asgi_entrypoint() -> FastAPI:
 
         @asynccontextmanager
         async def reject_startup(_application: FastAPI) -> AsyncIterator[None]:
-            raise RuntimeError("Configuração obrigatória ausente ou insegura.") from startup_error
+            raise RuntimeError("ConfiguraÃ§Ã£o obrigatÃ³ria ausente ou insegura.") from startup_error
             yield
 
         return SafeFastAPI(lifespan=reject_startup)
 
 
 app = _create_asgi_entrypoint()
+
