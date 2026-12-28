@@ -1,4 +1,4 @@
-import type { NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse } from './domain';
+import type { NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule } from './domain';
 
 
 
@@ -422,9 +422,50 @@ export const endpoints = {
 
   cancelApplication: (item: Application) => api<Application>(`/me/applications/${item.id}/cancel`, { method: 'POST', body: { version: item.version } }),
 
+  // Busca inteligente de vagas (Issue #59)
+  intelligentSearchRun: (body?: { use_ai_explanations?: boolean }) =>
+    api<IntelligentSearchRun>('/me/intelligent-search/run', {
+      method: 'POST',
+      body: body ?? { use_ai_explanations: false },
+    }),
+  intelligentSearchRuns: (limit?: number, offset?: number) =>
+    api<{ items: IntelligentSearchRunSummary[] }>(
+      `/me/intelligent-search/runs?limit=${limit ?? 20}&offset=${offset ?? 0}`
+    ),
+  intelligentSearchRunDetail: (runId: string) =>
+    api<IntelligentSearchRun>(`/me/intelligent-search/runs/${runId}`),
+  intelligentSearchFeedback: () =>
+    api<{ items: FeedbackItem[] }>('/me/intelligent-search/feedback'),
+  intelligentSearchFeedbackUpsert: (vacancyId: string, body: { sentiment: FeedbackSentiment; reason?: string }) =>
+    api<FeedbackItem>(`/me/intelligent-search/feedback/${vacancyId}`, {
+      method: 'PUT',
+      body,
+    }),
+  intelligentSearchFeedbackDelete: (vacancyId: string) =>
+    api<void>(`/me/intelligent-search/feedback/${vacancyId}`, { method: 'DELETE' }),
+  intelligentSearchSchedule: () =>
+    api<DailySchedule | null>('/me/intelligent-search/schedule'),
+  intelligentSearchScheduleConfigure: (body: { timezone: string; run_hour: number; run_minute: number; enabled: boolean }) =>
+    api<DailySchedule>('/me/intelligent-search/schedule', { method: 'PUT', body }),
+  intelligentSearchScheduleDelete: () =>
+    api<void>('/me/intelligent-search/schedule', { method: 'DELETE' }),
 };
 
 
 
 // Export types for use in other modules
-export type { NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse };
+export type {
+  NotificationListResponse,
+  UnreadCountResponse,
+  NotificationPreference,
+  AllPreferencesResponse,
+  PushSubscription,
+  VapidPublicKeyResponse,
+  MarkAllReadResponse,
+  FeedbackSentiment,
+  SearchTrigger,
+  IntelligentSearchRunSummary,
+  IntelligentSearchRun,
+  FeedbackItem,
+  DailySchedule,
+};

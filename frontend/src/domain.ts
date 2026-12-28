@@ -443,3 +443,79 @@ export const PREFERENCE_SOURCE_LABELS: Record<PreferenceSource, string> = {
   criterios: 'Critérios de busca',
   edicao_manual: 'Edição manual',
 };
+
+
+// ---------------------------------------------------------------------------
+// Busca inteligente de vagas (Issue #59)
+// ---------------------------------------------------------------------------
+
+export type FeedbackSentiment = 'positivo' | 'negativo';
+
+export type SearchTrigger = 'sob_demanda' | 'diaria';
+
+export type IntelligentSearchRunSummary = {
+  id: string;
+  trigger: SearchTrigger;
+  status: string;
+  total_raw: number;
+  total_unique: number;
+  deduplicated_count: number;
+  started_at: string;
+  finished_at: string;
+};
+
+export type IntelligentSearchRun = {
+  id: string;
+  trigger: SearchTrigger;
+  status: string;
+  provider_ids: string[];
+  failures: Array<{ provider_id: string; code: string }>;
+  total_raw: number;
+  total_unique: number;
+  deduplicated_count: number;
+  items: Array<{
+    vacancy_id: string;
+    title: string;
+    company: string | null;
+    location: string | null;
+    work_mode: string | null;
+    seniority: string | null;
+    salary_min: string | null;
+    salary_max: string | null;
+    salary_currency: string | null;
+    original_url: string | null;
+    sources: string[];
+    compatibility_score: number;
+    compatibility_coverage: number;
+    ranking_score: number;
+    ranking_breakdown: Record<string, number>;
+    explanation: string;
+    explanation_source: string;
+    feedback: FeedbackSentiment | null;
+  }>;
+  window_key: string | null;
+  started_at: string;
+  finished_at: string;
+  deduplicated_run: boolean;
+};
+
+export type FeedbackItem = {
+  id: string;
+  vacancy_id: string;
+  sentiment: FeedbackSentiment;
+  reason: string | null;
+  company: string | null;
+  work_mode: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DailySchedule = {
+  id: string;
+  timezone: string;
+  run_hour: number;
+  run_minute: number;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+};
