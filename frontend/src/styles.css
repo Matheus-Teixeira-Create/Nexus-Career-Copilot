@@ -819,3 +819,11 @@ html[data-login-arrival="true"] .readiness { opacity: 1 !important; transform: n
   .assistant-layout { grid-template-columns: 1fr; }
 }
 
+/* --- Nexus Agent Center (Issue #60) --- */
+.agent-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.agent-metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.metric-card { display: grid; gap: 4px; padding: 14px; }
+.metric-card small { color: var(--muted); font-size: .78rem; }
+.metric-card strong { font-size: 1.5rem; }
+.autonomy-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; }
+

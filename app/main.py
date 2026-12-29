@@ -40,7 +40,10 @@ from sqlalchemy import text
 from starlette.types import Message, Receive, Scope, Send
 
 
+from app.api.routes.agent_center import router as agent_center_router
 from app.api.routes.ai_usage import router as ai_usage_router
+from app.api.routes.approvals import router as approvals_router
+from app.api.routes.autonomy import router as autonomy_router
 
 
 from app.api.routes.auth import router as auth_router
@@ -671,6 +674,12 @@ def create_app(
     application.include_router(nexus_router)
 
     application.include_router(tasks_router)
+
+    application.include_router(approvals_router)
+
+    application.include_router(autonomy_router)
+
+    application.include_router(agent_center_router)
 
     application.include_router(notifications_router)
 

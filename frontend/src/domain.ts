@@ -444,6 +444,145 @@ export const PREFERENCE_SOURCE_LABELS: Record<PreferenceSource, string> = {
   edicao_manual: 'Edição manual',
 };
 
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'executed';
+
+export type ActionApprovalItem = {
+  id: string;
+  action_type: string;
+  status: ApprovalStatus;
+  summary: string;
+  metadata: Record<string, unknown>;
+  decision_note: string | null;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+  executed_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AutonomyConfig = {
+  auto_job_search: boolean;
+  auto_compatibility_analysis: boolean;
+  auto_draft_preparation: boolean;
+  require_approval_for_external_actions: boolean;
+  updated_at: string;
+};
+
+export type AIUsageSummary = {
+  ai_configured: boolean;
+  total_requests: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+  by_provider: Array<{
+    provider: string;
+    requests: number;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+  }>;
+  quota: {
+    daily_messages_used: number;
+    daily_messages_limit: number;
+    daily_evaluations_used: number;
+    daily_evaluations_limit: number;
+    global_used: number;
+    global_limit: number;
+    remaining_messages: number;
+    remaining_evaluations: number;
+    is_available: boolean;
+    reset_at: string | null;
+  };
+};
+
+export type AgentCenterOverview = {
+  counts: {
+    conversations: number;
+    tasks: number;
+    search_runs: number;
+    pending_approvals: number;
+    active_automations: number;
+    active_preferences: number;
+    pending_preferences: number;
+  };
+  conversations: Array<{
+    id: string;
+    title: string;
+    messages_count: number;
+    detected_intent: string | null;
+    updated_at: string;
+  }>;
+  tasks: Array<{
+    id: string;
+    task_type: string;
+    status: string;
+    error_code: string | null;
+    attempt_count: number;
+    max_attempts: number;
+    created_at: string;
+    updated_at: string;
+    completed_at: string | null;
+  }>;
+  search_runs: Array<{
+    id: string;
+    trigger: string;
+    status: string;
+    total_raw: number;
+    total_unique: number;
+    deduplicated_count: number;
+    started_at: string;
+    finished_at: string;
+  }>;
+  approvals: ActionApprovalItem[];
+  autonomy: AutonomyConfig;
+  automations: Array<{
+    id: string;
+    task_type: string;
+    timezone: string;
+    run_hour: number;
+    run_minute: number;
+    enabled: boolean;
+    last_run_at: string | null;
+    next_run_at: string | null;
+  }>;
+  activities: Array<{
+    id: string;
+    task_id: string;
+    activity_type: string;
+    previous_status: string | null;
+    new_status: string | null;
+    result_code: string | null;
+    error_code: string | null;
+    occurred_at: string;
+  }>;
+  memory_summary: UnderstandingSummary;
+  ai_usage: AIUsageSummary;
+};
+
+export const TASK_STATUS_LABELS: Record<string, string> = {
+  pending: 'Pendente',
+  running: 'Em execução',
+  completed: 'Concluída',
+  failed: 'Falha',
+  paused: 'Pausada',
+  cancelled: 'Cancelada',
+};
+
+export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = {
+  pending: 'Pendente',
+  approved: 'Aprovada',
+  rejected: 'Rejeitada',
+  executed: 'Executada',
+};
+
+export const SENSITIVE_ACTION_LABELS: Record<string, string> = {
+  application_submission: 'Envio de candidatura',
+  document_sharing: 'Compartilhamento de documento',
+  external_message: 'Mensagem externa',
+  ai_external_processing: 'Processamento externo por IA',
+};
+
 
 // ---------------------------------------------------------------------------
 // Busca inteligente de vagas (Issue #59)

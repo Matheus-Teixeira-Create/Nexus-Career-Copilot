@@ -103,6 +103,12 @@ class UserORM(Base):
     intelligent_search_runs: Mapped[list["IntelligentSearchRunORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
     )
+    action_approvals: Mapped[list["ActionApprovalORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
+    autonomy_config: Mapped["AutonomyConfigORM | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True, uselist=False,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -464,6 +470,95 @@ class IntelligentSearchRunORM(Base):
     )
 
     user: Mapped[UserORM] = relationship(back_populates="intelligent_search_runs")
+
+
+class ActionApprovalORM(Base):
+    """Solicitação auditável de aprovação para ação externa sensível (Issue #60)."""
+
+    __tablename__ = "agent_action_approvals"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "idempotency_key", name="uq_agent_action_approvals_user_idempotency"
+        ),
+        Index("ix_agent_action_approvals_user_status", "user_id", "status", "created_at"),
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'executed')",
+            name="ck_agent_action_approvals_status",
+        ),
+        CheckConstraint(
+            "action_type IN ('application_submission', 'document_sharing', "
+            "'external_message', 'ai_external_processing')",
+            name="ck_agent_action_approvals_action_type",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    action_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    summary: Mapped[str] = mapped_column(String(240), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    decision_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    decided_by_user_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="action_approvals")
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class AutonomyConfigORM(Base):
+    """Configuração de autonomia do Nexus Agent, uma por usuário (Issue #60)."""
+
+    __tablename__ = "agent_autonomy_configs"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_agent_autonomy_configs_user"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    auto_job_search: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    auto_compatibility_analysis: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    auto_draft_preparation: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    require_approval_for_external_actions: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped[UserORM] = relationship(back_populates="autonomy_config")
+
+    __mapper_args__ = {"version_id_col": version}
 
 
 class ProfessionalProfileORM(Base):
