@@ -1,4 +1,4 @@
-import type { NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule } from './domain';
+import type { ActionApprovalItem, AgentCenterOverview, AutonomyConfig, NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule } from './domain';
 
 
 
@@ -449,6 +449,42 @@ export const endpoints = {
     api<DailySchedule>('/me/intelligent-search/schedule', { method: 'PUT', body }),
   intelligentSearchScheduleDelete: () =>
     api<void>('/me/intelligent-search/schedule', { method: 'DELETE' }),
+
+  // Nexus Agent Center (Issue #60)
+  agentCenterOverview: () => api<AgentCenterOverview>('/me/agent-center/overview'),
+
+  approvals: () => api<{ items: ActionApprovalItem[] }>('/me/approvals'),
+
+  approveAction: (approvalId: string, note?: string) =>
+    api<ActionApprovalItem>(`/me/approvals/${approvalId}/approve`, {
+      method: 'POST',
+      body: note ? { note } : {},
+    }),
+
+  rejectAction: (approvalId: string, note?: string) =>
+    api<ActionApprovalItem>(`/me/approvals/${approvalId}/reject`, {
+      method: 'POST',
+      body: note ? { note } : {},
+    }),
+
+  autonomyConfig: () => api<AutonomyConfig>('/me/autonomy'),
+
+  updateAutonomyConfig: (body: Partial<Omit<AutonomyConfig, 'updated_at'>>) =>
+    api<AutonomyConfig>('/me/autonomy', { method: 'PUT', body }),
+
+  pauseTask: (taskId: string) =>
+    api<unknown>(`/me/tasks/${taskId}/pause`, { method: 'POST' }),
+
+  resumeTask: (taskId: string) =>
+    api<unknown>(`/me/tasks/${taskId}/resume`, { method: 'POST' }),
+
+  cancelTask: (taskId: string) =>
+    api<unknown>(`/me/tasks/${taskId}/cancel`, { method: 'POST' }),
+
+  upsertTaskSchedule: (
+    taskType: string,
+    body: { timezone: string; run_hour: number; run_minute: number; enabled: boolean },
+  ) => api<unknown>(`/me/tasks/schedules/${taskType}`, { method: 'PUT', body }),
 };
 
 
