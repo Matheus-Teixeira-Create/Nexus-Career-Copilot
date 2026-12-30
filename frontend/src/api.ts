@@ -1,4 +1,4 @@
-import type { ActionApprovalItem, AgentCenterOverview, AutonomyConfig, NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule } from './domain';
+import type { ActionApprovalItem, AgentCenterOverview, AutonomyConfig, DocumentResponse, DocumentTextResponse, NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, DocumentConfigResponse, DocumentDeleteResult, DocumentListResponse, DocumentReplaceResult, DocumentUploadResult, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule } from './domain';
 
 
 
@@ -105,6 +105,44 @@ async function raw(path: string, method: string, body: unknown, signal?: AbortSi
       headers: headersFor(method, body),
 
       body: body === undefined ? undefined : JSON.stringify(body),
+
+      signal,
+
+    });
+
+  } catch {
+
+    throw new ApiError(0, 'Não foi possível conectar à API. Confira se o servidor está ativo.');
+
+  }
+
+}
+
+
+async function uploadFile(
+  path: string,
+  formData: FormData,
+  signal?: AbortSignal,
+  method: 'POST' | 'PUT' = 'POST',
+): Promise<Response> {
+
+  try {
+
+    return await fetch(path, {
+
+      method,
+
+      credentials: 'include',
+
+      headers: {
+
+        Accept: 'application/json',
+
+        'X-CSRF-Token': csrfCookie() ?? '',
+
+      },
+
+      body: formData,
 
       signal,
 
@@ -450,6 +488,64 @@ export const endpoints = {
   intelligentSearchScheduleDelete: () =>
     api<void>('/me/intelligent-search/schedule', { method: 'DELETE' }),
 
+  // Documentos profissionais privados (Issue #37)
+  documentConfig: () => api<DocumentConfigResponse>('/me/documents/config'),
+
+  uploadDocument: (file: File, documentType?: string) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (documentType) formData.append('document_type', documentType);
+    return uploadFile('/me/documents', formData).then(async (response) => {
+      if (!response.ok) {
+        let body: unknown;
+        try { body = await response.json(); } catch { body = null; }
+        throw new ApiError(response.status, messageFor(response.status, '/me/documents'), body);
+      }
+      return response.json() as Promise<DocumentUploadResult>;
+    });
+  },
+
+  documents: (offset?: number, limit?: number) =>
+    api<DocumentListResponse>(
+      `/me/documents?offset=${offset ?? 0}&limit=${limit ?? 50}`
+    ),
+
+  document: (id: string) => api<DocumentResponse>(`/me/documents/${id}`),
+
+  documentText: (id: string) => api<DocumentTextResponse>(`/me/documents/${id}/text`),
+
+  downloadDocument: (id: string) => {
+    const url = `/me/documents/${id}/download`;
+    return fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        'X-CSRF-Token': csrfCookie() ?? '',
+      },
+    }).then(async (response) => {
+      if (!response.ok) {
+        throw new ApiError(response.status, messageFor(response.status, url));
+      }
+      return response.blob();
+    });
+  },
+
+  replaceDocument: (id: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return uploadFile(`/me/documents/${id}`, formData, undefined, 'PUT').then(async (response) => {
+      if (!response.ok) {
+        let body: unknown;
+        try { body = await response.json(); } catch { body = null; }
+        throw new ApiError(response.status, messageFor(response.status, `/me/documents/${id}`), body);
+      }
+      return response.json() as Promise<DocumentReplaceResult>;
+    });
+  },
+
+  deleteDocument: (id: string) =>
+    api<DocumentDeleteResult>(`/me/documents/${id}`, { method: 'DELETE' }),
+
   // Nexus Agent Center (Issue #60)
   agentCenterOverview: () => api<AgentCenterOverview>('/me/agent-center/overview'),
 
@@ -504,4 +600,10 @@ export type {
   IntelligentSearchRun,
   FeedbackItem,
   DailySchedule,
+  DocumentConfigResponse,
+  DocumentListResponse,
+  DocumentUploadResult,
+  DocumentReplaceResult,
+  DocumentDeleteResult,
+  DocumentResponse,
 };

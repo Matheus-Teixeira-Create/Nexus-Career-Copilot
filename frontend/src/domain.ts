@@ -658,3 +658,80 @@ export type DailySchedule = {
   next_run_at: string | null;
   last_run_at: string | null;
 };
+
+
+// ---------------------------------------------------------------------------
+// Documentos profissionais privados (Issue #37)
+// ---------------------------------------------------------------------------
+
+export type DocumentType = 'curriculum' | 'document';
+
+export type Document = {
+  id: string;
+  user_id: string;
+  filename: string;
+  content_type: string;
+  file_size: number;
+  document_type: DocumentType;
+  version: number;
+  uploaded_at: string;
+  updated_at: string;
+};
+
+export type DocumentListResponse = {
+  items: Document[];
+  offset: number;
+  limit: number;
+  total: number;
+};
+
+export type DocumentResponse = {
+  id: string;
+  user_id: string;
+  filename: string;
+  content_type: string;
+  file_size: number;
+  document_type: DocumentType;
+  version: number;
+  uploaded_at: string;
+  updated_at: string;
+};
+
+export type DocumentUploadResult = {
+  id: string;
+  filename: string;
+  content_type: string;
+  file_size: number;
+  document_type: DocumentType;
+  version: number;
+  uploaded_at: string;
+};
+
+export type DocumentReplaceResult = {
+  id: string;
+  filename: string;
+  content_type: string;
+  file_size: number;
+  version: number;
+  updated_at: string;
+};
+
+export type DocumentDeleteResult = {
+  id: string;
+  filename: string;
+  deleted_at: string;
+};
+
+export type DocumentConfigResponse = {
+  max_upload_size_bytes: number;
+  allowed_extensions: string[];
+  max_upload_size_mb: number;
+};
+
+export type DocumentTextResponse = {
+  id: string;
+  filename: string;
+  content_type: string;
+  extracted_text: string;
+  char_count: number;
+};

@@ -70,6 +70,9 @@ from app.api.routes.applications import router as applications_router
 from app.api.routes.conversation import router as conversation_router
 
 
+from app.api.routes.documents import router as documents_router
+
+
 from app.api.routes.nexus import router as nexus_router
 
 
@@ -658,6 +661,8 @@ def create_app(
     application.include_router(search_criteria_router)
 
     application.include_router(conversation_router)
+
+    application.include_router(documents_router)
 
     application.include_router(preferences_router)
 
