@@ -109,6 +109,9 @@ class UserORM(Base):
     autonomy_config: Mapped["AutonomyConfigORM | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True, uselist=False,
     )
+    documents: Mapped[list["DocumentORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -1529,3 +1532,58 @@ class NotificationDeliveryAttemptORM(Base):
     )
 
     outbox: Mapped[NotificationOutboxORM] = relationship(back_populates="delivery_attempts")
+
+
+class DocumentORM(Base):
+    """Armazenamento de metadados de documentos profissionais privados."""
+
+    __tablename__ = "user_documents"
+    __table_args__ = (
+        Index("ix_user_documents_user_id", "user_id"),
+        Index("ix_user_documents_uploaded_at", "uploaded_at"),
+        CheckConstraint(
+            "document_type IN ('curriculum', 'document')",
+            name="ck_user_documents_document_type",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    document_type: Mapped[str] = mapped_column(String(30), nullable=False, default="document")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped["UserORM"] = relationship(back_populates="documents")
+
+
+class DocumentVersionORM(Base):
+    """Histórico de versões de substituição de documentos."""
+
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        Index("ix_document_versions_document_id", "document_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    document_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_documents.id", ondelete="CASCADE"), nullable=False
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    replaced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )

@@ -159,6 +159,9 @@ class Settings:
     smtp_from_email: str | None = None
     smtp_from_name: str | None = "Nexus Career Copilot"
     site_base_url: str | None = None
+    document_max_upload_size: int = 10 * 1024 * 1024  # 10 MB
+    document_allowed_extensions: str = ".pdf,.docx"
+    document_storage_path: str = "data/documents"
 
     def __post_init__(self) -> None:
         """Exige ambiente explícito também em Settings construído diretamente."""
@@ -313,6 +316,9 @@ class Settings:
             smtp_from_email=optional_value("SMTP_FROM_EMAIL"),
             smtp_from_name=optional_value("SMTP_FROM_NAME") or "Nexus Career Copilot",
             site_base_url=optional_value("SITE_BASE_URL"),
+            document_max_upload_size=positive_integer("DOCUMENT_MAX_UPLOAD_SIZE", 10 * 1024 * 1024),
+            document_allowed_extensions=optional_value("DOCUMENT_ALLOWED_EXTENSIONS") or ".pdf,.docx",
+            document_storage_path=optional_value("DOCUMENT_STORAGE_PATH") or "data/documents",
         )
 
     def validate_authentication(self) -> None:

@@ -9,6 +9,8 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 import { AuthPage, AuthProvider, useAuth } from './auth';
 
 import { ActivitiesPage, ApplicationDetailPage, ApplicationsPage, CriteriaPage, DashboardPage, DraftsPage, JobsPage, ProfilePage, VacancyDetailPage } from './pages';
+
+import { DocumentCenterPage } from './DocumentCenterPage';
 import { AssistantPage } from './AssistantPage';
 import { IntelligentSearchPage } from './IntelligentSearchPage';
 import { PreferencesPage } from './PreferencesPage';
@@ -43,6 +45,8 @@ const navItems = [
   { to: '/rascunhos', label: 'Rascunhos', icon: '▧' },
 
   { to: '/candidaturas', label: 'Candidaturas', icon: '↗' },
+
+  { to: '/documentos', label: 'Documentos', icon: '📄' },
 
   { to: '/atividades', label: 'Atividades', icon: '⌁' },
   { to: '/busca-inteligente', label: 'Busca inteligente', icon: '🔍' },
@@ -520,7 +524,7 @@ function AppRoutes() {
 
     <Route element={<Protected/>}><Route element={<Shell/>}>
 
-      <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="assistente" element={<AssistantPage/>}/><Route path="agent-center" element={<AgentCenterPage/>}/><Route path="preferencias" element={<PreferencesPage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/><Route path="busca-inteligente" element={<IntelligentSearchPage/>}/><Route path="notificacoes" element={<NotificationCenterPage/>} /><Route path="notificacoes/preferencias" element={<NotificationPreferencesPage/>} /><Route path="notificacoes/dispositivos" element={<NotificationDevicesPage/>} />
+      <Route index element={<DashboardPage/>}/><Route path="perfil" element={<ProfilePage/>}/><Route path="assistente" element={<AssistantPage/>}/><Route path="agent-center" element={<AgentCenterPage/>}/><Route path="preferencias" element={<PreferencesPage/>}/><Route path="criterios" element={<CriteriaPage/>}/><Route path="vagas" element={<JobsPage/>}/><Route path="vagas/:id" element={<VacancyDetailPage/>}/><Route path="rascunhos" element={<DraftsPage/>}/><Route path="candidaturas" element={<ApplicationsPage/>}/><Route path="candidaturas/:id" element={<ApplicationDetailPage/>}/><Route path="documentos" element={<DocumentCenterPage/>}/><Route path="atividades" element={<ActivitiesPage/>}/><Route path="busca-inteligente" element={<IntelligentSearchPage/>}/><Route path="notificacoes" element={<NotificationCenterPage/>} /><Route path="notificacoes/preferencias" element={<NotificationPreferencesPage/>} /><Route path="notificacoes/dispositivos" element={<NotificationDevicesPage/>} />
 
     </Route></Route>
 
