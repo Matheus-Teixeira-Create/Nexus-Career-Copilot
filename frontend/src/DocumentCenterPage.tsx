@@ -41,7 +41,6 @@ export function DocumentCenterPage() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [selectedType, setSelectedType] = useState<DocumentType>('curriculum');
-  const [showCreateInfo, setShowCreateInfo] = useState(false);
   const [preview, setPreview] = useState<DocumentTextResponse | null>(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -222,39 +221,15 @@ export function DocumentCenterPage() {
             className="button button-primary"
             onClick={() => {
               setSelectedType('curriculum');
-              setShowCreateInfo(false);
               fileInputRef.current?.click();
             }}
           >
             Já tenho currículo
           </button>
-          <button
-            type="button"
-            className="button button-quiet"
-            onClick={() => setShowCreateInfo((v) => !v)}
-          >
+          <Link className="button button-quiet" to="/curriculo">
             Criar currículo
-          </button>
+          </Link>
         </div>
-
-        {showCreateInfo && (
-          <div className="criteria-questions" role="status">
-            <strong>Criação conversacional de currículo em preparação</strong>
-            <p className="muted" style={{ margin: '6px 0 10px' }}>
-              Enquanto preparamos o fluxo guiado de criação (Issue #38), você já pode organizar
-              suas experiências e habilidades no seu perfil profissional ou conversar com o
-              assistente Nexus.
-            </p>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Link className="button button-small button-primary" to="/perfil">
-                Atualizar perfil profissional
-              </Link>
-              <Link className="button button-small button-quiet" to="/assistente">
-                Abrir assistente Nexus
-              </Link>
-            </div>
-          </div>
-        )}
       </section>
 
       <section className="panel">

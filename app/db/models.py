@@ -112,6 +112,12 @@ class UserORM(Base):
     documents: Mapped[list["DocumentORM"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
     )
+    curriculum_conversations: Mapped[list["CurriculumConversationORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
+    curriculum_versions: Mapped[list["CurriculumVersionORM"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True,
+    )
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -1587,3 +1593,73 @@ class DocumentVersionORM(Base):
     replaced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now
     )
+
+
+class CurriculumConversationORM(Base):
+    """Conversa dedicada para criação e edição assistida de currículo (Issue #38)."""
+
+    __tablename__ = "curriculum_conversations"
+    __table_args__ = (
+        Index("ix_curriculum_conversations_user_id", "user_id"),
+        Index("ix_curriculum_conversations_updated_at", "updated_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    messages_json: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False, default=list)
+    draft_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    questions_json: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False, default=list)
+    summary: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    ai_provider_used: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    ai_model_used: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    user: Mapped["UserORM"] = relationship(back_populates="curriculum_conversations")
+    versions: Mapped[list["CurriculumVersionORM"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class CurriculumVersionORM(Base):
+    """Histórico identificável de versões de currículo salvas no Document Center (Issue #38)."""
+
+    __tablename__ = "curriculum_versions"
+    __table_args__ = (
+        Index("ix_curriculum_versions_user_id", "user_id"),
+        Index("ix_curriculum_versions_conversation_id", "conversation_id"),
+        Index("ix_curriculum_versions_document_id", "document_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("curriculum_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    document_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("user_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    target_role: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    snapshot_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    user: Mapped["UserORM"] = relationship(back_populates="curriculum_versions")
+    conversation: Mapped["CurriculumConversationORM"] = relationship(back_populates="versions")

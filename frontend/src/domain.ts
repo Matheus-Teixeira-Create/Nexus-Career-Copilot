@@ -735,3 +735,101 @@ export type DocumentTextResponse = {
   extracted_text: string;
   char_count: number;
 };
+
+export type CurriculumDraft = {
+  target_role: string | null;
+  name: string | null;
+  location: string | null;
+  professional_summary: string | null;
+  technical_skills: string[];
+  behavioral_skills: string[];
+  technologies: string[];
+  experiences: Array<{
+    organization: string;
+    role: string;
+    start_date?: string | null;
+    end_date?: string | null;
+    description?: string | null;
+    is_current?: boolean;
+  }>;
+  education: Array<{
+    institution: string;
+    degree?: string | null;
+    field_of_study?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    description?: string | null;
+  }>;
+  languages: Array<{ name: string; proficiency?: string | null }>;
+  projects: Array<{
+    name: string;
+    description?: string | null;
+    url?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+  }>;
+  certifications: Array<{
+    name: string;
+    issuer?: string | null;
+    issued_at?: string | null;
+    credential_url?: string | null;
+  }>;
+  links: Array<{ label?: string | null; url: string }>;
+  pending_items: string[];
+};
+
+export type CurriculumGapQuestion = {
+  field: string;
+  question: string;
+  reason: string;
+};
+
+export type CurriculumMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+};
+
+export type CurriculumConversation = {
+  id: string;
+  title: string;
+  version: number;
+  messages: CurriculumMessage[];
+  draft: CurriculumDraft;
+  questions: CurriculumGapQuestion[];
+  summary: string | null;
+  ai_status: string | null;
+  ai_available: boolean;
+  ai_provider_used: string | null;
+  ai_model_used: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CurriculumConversationSummary = {
+  id: string;
+  title: string;
+  version: number;
+  target_role: string | null;
+  pending_count: number;
+  messages_count: number;
+  updated_at: string;
+};
+
+export type CurriculumVersion = {
+  id: string;
+  conversation_id: string;
+  document_id: string;
+  version_number: number;
+  filename: string;
+  target_role: string | null;
+  snapshot: CurriculumDraft;
+  created_at: string;
+};
+
+export type SaveCurriculumResult = {
+  version: CurriculumVersion;
+  document_id: string;
+  document_version: number;
+  filename: string;
+};

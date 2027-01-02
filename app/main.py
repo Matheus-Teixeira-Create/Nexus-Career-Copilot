@@ -71,6 +71,7 @@ from app.api.routes.conversation import router as conversation_router
 
 
 from app.api.routes.documents import router as documents_router
+from app.api.routes.curriculum import router as curriculum_router
 
 
 from app.api.routes.nexus import router as nexus_router
@@ -663,6 +664,7 @@ def create_app(
     application.include_router(conversation_router)
 
     application.include_router(documents_router)
+    application.include_router(curriculum_router)
 
     application.include_router(preferences_router)
 
