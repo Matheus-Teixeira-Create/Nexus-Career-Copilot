@@ -1,4 +1,4 @@
-import type { ActionApprovalItem, AgentCenterOverview, AutonomyConfig, DocumentResponse, DocumentTextResponse, NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, DocumentConfigResponse, DocumentDeleteResult, DocumentListResponse, DocumentReplaceResult, DocumentUploadResult, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule } from './domain';
+import type { ActionApprovalItem, AgentCenterOverview, AutonomyConfig, CurriculumConversation, CurriculumConversationSummary, CurriculumDraft, CurriculumVersion, DocumentResponse, DocumentTextResponse, NexusActivity, NexusStatus, Application, ApplicationItem, AssistantConversation, AssistantConversationSummary, Criteria, CriteriaConversationSession, CriteriaConversationSummary, CriteriaPriority, Draft, DocumentConfigResponse, DocumentDeleteResult, DocumentListResponse, DocumentReplaceResult, DocumentUploadResult, PreferenceStatus, Profile, SavedJob, SearchResult, UnderstandingSummary, User, UserPreferenceItem, NotificationListResponse, UnreadCountResponse, NotificationPreference, AllPreferencesResponse, PushSubscription, VapidPublicKeyResponse, MarkAllReadResponse, FeedbackSentiment, SearchTrigger, IntelligentSearchRunSummary, IntelligentSearchRun, FeedbackItem, DailySchedule, SaveCurriculumResult } from './domain';
 
 
 
@@ -581,6 +581,60 @@ export const endpoints = {
     taskType: string,
     body: { timezone: string; run_hour: number; run_minute: number; enabled: boolean },
   ) => api<unknown>(`/me/tasks/schedules/${taskType}`, { method: 'PUT', body }),
+
+  curriculumConversations: () =>
+    api<{ items: CurriculumConversationSummary[] }>('/me/curriculum-builder/conversations'),
+
+  curriculumConversation: (id: string) =>
+    api<CurriculumConversation>(`/me/curriculum-builder/conversations/${id}`),
+
+  startCurriculumConversation: (body: {
+    title?: string;
+    target_role?: string;
+    message?: string;
+  }) =>
+    api<CurriculumConversation>('/me/curriculum-builder/conversations', {
+      method: 'POST',
+      body,
+    }),
+
+  sendCurriculumMessage: (
+    id: string,
+    body: { message: string; expected_version?: number },
+  ) =>
+    api<CurriculumConversation>(`/me/curriculum-builder/conversations/${id}/messages`, {
+      method: 'POST',
+      body,
+    }),
+
+  updateCurriculumDraft: (
+    id: string,
+    body: { draft: CurriculumDraft; expected_version?: number },
+  ) =>
+    api<CurriculumConversation>(`/me/curriculum-builder/conversations/${id}/draft`, {
+      method: 'PATCH',
+      body,
+    }),
+
+  saveCurriculumVersion: (
+    id: string,
+    body: {
+      confirm: boolean;
+      filename?: string;
+      target_document_id?: string | null;
+      expected_version?: number;
+    },
+  ) =>
+    api<SaveCurriculumResult>(`/me/curriculum-builder/conversations/${id}/save`, {
+      method: 'POST',
+      body,
+    }),
+
+  curriculumVersions: (conversationId?: string) =>
+    api<{ items: CurriculumVersion[] }>(
+      '/me/curriculum-builder/versions' +
+        (conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : ''),
+    ),
 };
 
 

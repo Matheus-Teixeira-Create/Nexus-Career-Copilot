@@ -49,12 +49,10 @@ describe('DocumentCenterPage', () => {
     render(<MemoryRouter><DocumentCenterPage /></MemoryRouter>);
     await screen.findByText('meu_curriculo.docx');
     expect(screen.getByRole('button', { name: 'Já tenho currículo' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Criar currículo' })).toBeTruthy();
+    const createLink = screen.getByRole('link', { name: 'Criar currículo' });
+    expect(createLink.getAttribute('href')).toBe('/curriculo');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Criar currículo' }));
-    await screen.findByText(/Criação conversacional de currículo em preparação/i);
-
     await user.click(screen.getByRole('button', { name: 'Visualizar' }));
     await screen.findByText('Experiência com Python e FastAPI');
   });
