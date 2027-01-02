@@ -24,7 +24,13 @@ from app.models.curriculum import (
 from app.models.professional_profile import ProfessionalProfile
 from app.models.user_preference import AssistantMessage
 from app.repositories.curriculum_repository import CurriculumVersionRepository
-from app.schemas.curriculum import CurriculumDraftPayload
+from app.schemas.curriculum import (
+    CurriculumCertificationItem,
+    CurriculumDraftPayload,
+    CurriculumEducationItem,
+    CurriculumExperienceItem,
+    CurriculumProjectItem,
+)
 from app.services.ai_gateway import (
     AIGatewayError,
     GlobalQuotaExceededError,
@@ -79,6 +85,10 @@ class _AIDraftPatchSchema(BaseModel):
     add_technical_skills: list[str] = Field(default_factory=list, max_length=20)
     add_behavioral_skills: list[str] = Field(default_factory=list, max_length=20)
     add_technologies: list[str] = Field(default_factory=list, max_length=20)
+    add_experiences: list[CurriculumExperienceItem] = Field(default_factory=list, max_length=10)
+    add_education: list[CurriculumEducationItem] = Field(default_factory=list, max_length=10)
+    add_projects: list[CurriculumProjectItem] = Field(default_factory=list, max_length=10)
+    add_certifications: list[CurriculumCertificationItem] = Field(default_factory=list, max_length=10)
 
 
 class _AICurriculumOutputSchema(BaseModel):
@@ -167,7 +177,18 @@ def _build_curriculum_prompt(
         '    "professional_summary": "string ou null (apenas baseado em fatos do usuário/perfil)",\n'
         '    "add_technical_skills": ["apenas se citadas pelo usuário"],\n'
         '    "add_behavioral_skills": ["apenas se citadas pelo usuário"],\n'
-        '    "add_technologies": ["apenas se citadas pelo usuário"]\n'
+        '    "add_technologies": ["apenas se citadas pelo usuário"],\n'
+        '    "add_experiences": [{"organization": "...", "role": "...", '
+        '"start_date": "null ou AAAA-MM-DD", "end_date": "null ou AAAA-MM-DD", '
+        '"description": "null ou texto", "is_current": false}],\n'
+        '    "add_education": [{"institution": "...", "degree": "null ou texto", '
+        '"field_of_study": "null ou texto", "start_date": "null ou AAAA-MM-DD", '
+        '"end_date": "null ou AAAA-MM-DD", "description": "null ou texto"}],\n'
+        '    "add_projects": [{"name": "...", "description": "null ou texto", '
+        '"url": "null ou url", "start_date": "null ou AAAA-MM-DD", '
+        '"end_date": "null ou AAAA-MM-DD"}],\n'
+        '    "add_certifications": [{"name": "...", "issuer": "null ou texto", '
+        '"issued_at": "null ou data", "credential_url": "null ou url"}]\n'
         "  },\n"
         '  "questions": [\n'
         '    {"field": "campo_faltante", "question": "pergunta objetiva", "reason": "motivo"}\n'
@@ -205,6 +226,39 @@ def _merge_unique(existing: tuple[str, ...], additions: list[str]) -> tuple[str,
             merged.append(cleaned)
             seen.add(cleaned.casefold())
     return tuple(merged)
+
+
+def _merge_structured_items(
+    existing: tuple[dict[str, object], ...],
+    additions: list[BaseModel],
+    key_fn,
+) -> tuple[dict[str, object], ...]:
+    seen = {key_fn(item) for item in existing}
+    merged = [dict(item) for item in existing]
+    for model in additions:
+        raw = model.model_dump(mode="python", exclude_none=True)
+        item_key = key_fn(raw)
+        if not item_key or item_key in seen:
+            continue
+        merged.append(raw)
+        seen.add(item_key)
+    return tuple(merged)
+
+
+def _exp_key(item: dict[str, object]) -> tuple[str, str]:
+    org = str(item.get("organization") or "").strip().casefold()
+    role = str(item.get("role") or "").strip().casefold()
+    return (org, role) if (org and role) else ()  # type: ignore[return-value]
+
+
+def _edu_key(item: dict[str, object]) -> tuple[str, str]:
+    inst = str(item.get("institution") or "").strip().casefold()
+    course = str(item.get("field_of_study") or item.get("degree") or "").strip().casefold()
+    return (inst, course) if inst else ()  # type: ignore[return-value]
+
+
+def _name_key(item: dict[str, object]) -> str:
+    return str(item.get("name") or "").strip().casefold()
 
 
 class CurriculumBuilderService:
@@ -390,6 +444,18 @@ class CurriculumBuilderService:
                 current_draft.behavioral_skills, updates.add_behavioral_skills
             ),
             technologies=_merge_unique(current_draft.technologies, updates.add_technologies),
+            experiences=_merge_structured_items(
+                current_draft.experiences, updates.add_experiences, _exp_key
+            ),
+            education=_merge_structured_items(
+                current_draft.education, updates.add_education, _edu_key
+            ),
+            projects=_merge_structured_items(
+                current_draft.projects, updates.add_projects, _name_key
+            ),
+            certifications=_merge_structured_items(
+                current_draft.certifications, updates.add_certifications, _name_key
+            ),
         )
         gaps = compute_curriculum_gaps(updated_draft)
         updated_draft = replace(updated_draft, pending_items=gaps)

@@ -326,3 +326,124 @@ def test_cross_user_isolation_and_csrf_protection(database_engine, tmp_path):
         ).status_code
         == 404
     )
+
+
+def test_conversation_extracts_structured_items_and_deduplicates(database_engine, tmp_path):
+    ai_payload = {
+        "assistant_reply": "Registrei sua experiência, formação, projeto e certificado.",
+        "summary": "Dados estruturados atualizados",
+        "draft_updates": {
+            "add_experiences": [
+                {
+                    "organization": "Nexus Labs",
+                    "role": "Engenheira Python",
+                    "start_date": "2023-01-01",
+                    "is_current": True,
+                    "description": "APIs FastAPI",
+                }
+            ],
+            "add_education": [
+                {
+                    "institution": "USP",
+                    "degree": "Bacharelado",
+                    "field_of_study": "Ciência da Computação",
+                }
+            ],
+            "add_projects": [
+                {"name": "Copilot CLI", "description": "Ferramenta open source"}
+            ],
+            "add_certifications": [
+                {"name": "AWS Cloud Practitioner", "issuer": "AWS", "issued_at": "2025-05-01"}
+            ],
+        },
+        "questions": [],
+    }
+    gateway = _FakeGateway(ai_payload)
+    client, factory = _make_client(database_engine, str(tmp_path / "docs"), gateway=gateway)
+    _, headers = _register_and_login(client, factory, "structured@example.com")
+
+    conv = client.post("/me/curriculum-builder/conversations", json={}, headers=headers).json()
+    conv_id = conv["id"]
+
+    # Turno 1: adiciona itens estruturados
+    r1 = client.post(
+        f"/me/curriculum-builder/conversations/{conv_id}/messages",
+        json={"message": "Trabalhei na Nexus Labs, estudei na USP, fiz Copilot CLI e AWS."},
+        headers=headers,
+    )
+    assert r1.status_code == 200, r1.text
+    d1 = r1.json()["draft"]
+    assert len(d1["experiences"]) == 1
+    assert d1["experiences"][0]["organization"] == "Nexus Labs"
+    assert len(d1["education"]) == 1
+    assert d1["education"][0]["institution"] == "USP"
+    assert len(d1["projects"]) == 1
+    assert d1["projects"][0]["name"] == "Copilot CLI"
+    assert len(d1["certifications"]) == 1
+    assert d1["certifications"][0]["name"] == "AWS Cloud Practitioner"
+
+    # Turno 2: reenviar os mesmos itens (com variações de caixa/espaço) não duplica
+    gateway._reply = json.dumps(
+        {
+            "assistant_reply": "Itens confirmados.",
+            "draft_updates": {
+                "add_experiences": [{"organization": " nexus labs ", "role": "engenheira python"}],
+                "add_education": [{"institution": "usp", "field_of_study": "ciência da computação"}],
+                "add_projects": [{"name": "copilot cli"}],
+                "add_certifications": [{"name": "aws cloud practitioner"}],
+            },
+            "questions": [],
+        }
+    )
+    r2 = client.post(
+        f"/me/curriculum-builder/conversations/{conv_id}/messages",
+        json={"message": "Confirmando os mesmos dados"},
+        headers=headers,
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()["draft"]
+    assert len(d2["experiences"]) == 1
+    assert len(d2["education"]) == 1
+    assert len(d2["projects"]) == 1
+    assert len(d2["certifications"]) == 1
+
+
+def test_ai_invalid_types_or_extra_fields_do_not_break_turn(database_engine, tmp_path):
+    # Tipo inválido em add_experiences (string em vez de lista de objetos) -> fallback seguro
+    gateway = _FakeGateway(
+        {
+            "assistant_reply": "Resposta",
+            "draft_updates": {"add_experiences": "invalido"},
+        }
+    )
+    client, factory = _make_client(database_engine, str(tmp_path / "docs"), gateway=gateway)
+    _, headers = _register_and_login(client, factory, "invalidai@example.com")
+
+    conv = client.post("/me/curriculum-builder/conversations", json={}, headers=headers).json()
+    resp = client.post(
+        f"/me/curriculum-builder/conversations/{conv['id']}/messages",
+        json={"message": "Minha mensagem importante"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ai_status"] == "erro_resposta"
+    assert any(m["role"] == "user" and m["content"] == "Minha mensagem importante" for m in body["messages"])
+    assert body["draft"]["experiences"] == []
+
+
+def test_no_ai_configured_preserves_user_message(database_engine, tmp_path):
+    client, factory = _make_client(database_engine, str(tmp_path / "docs"), gateway=None)
+    _, headers = _register_and_login(client, factory, "noai@example.com")
+
+    conv = client.post("/me/curriculum-builder/conversations", json={}, headers=headers).json()
+    resp = client.post(
+        f"/me/curriculum-builder/conversations/{conv['id']}/messages",
+        json={"message": "Cargo: Cientista de Dados"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ai_status"] == "indisponivel"
+    assert body["draft"]["target_role"] == "Cientista de Dados"
+    assert any(m["role"] == "user" and m["content"] == "Cargo: Cientista de Dados" for m in body["messages"])
